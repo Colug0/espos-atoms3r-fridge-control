@@ -1,0 +1,32 @@
+# espos-atoms3r-fridge-control: only what differs from espOS.
+# espos_project_prologue() puts espos/sdkconfig.d/espos.defaults first; later
+# files win. Delete build/sdkconfig after changing anything here: defaults
+# reach a fresh sdkconfig only.
+
+# ---- Target: one board, one chip.
+CONFIG_IDF_TARGET="esp32s3"
+
+# ---- PSRAM: the ESP32-S3-PICO-1-N8R8 has 8 MB octal PSRAM. Large blocks
+# (LVGL's heap, JSON documents) go there and leave internal RAM to WiFi, TLS
+# and DMA.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+
+# ---- 1-Wire and DS18B20 (espos_sensors), with espressif/ds18b20 in
+# main/idf_component.yml.
+CONFIG_ESPOS_SENSORS_ONEWIRE=y
+
+# ---- LVGL: the two font sizes the screen uses, no animations, the C
+# library's malloc so its objects may live in PSRAM instead of a static
+# pool in internal RAM.
+CONFIG_LV_FONT_MONTSERRAT_14=y
+CONFIG_LV_FONT_MONTSERRAT_40=y
+CONFIG_LV_THEME_DEFAULT_TRANSITION_TIME=0
+CONFIG_LV_USE_CLIB_MALLOC=y
+CONFIG_LV_BUILD_EXAMPLES=n
+CONFIG_LV_BUILD_DEMOS=n
+
+# ---- Main task: espos_start() runs on it; 3584 bytes left too little on
+# the DIN Meter (espos-din-meter, measured).
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=5120

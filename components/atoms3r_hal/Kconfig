@@ -1,0 +1,54 @@
+menu "AtomS3R fridge controller"
+
+    choice FRIDGE_PANEL
+        prompt "Display controller"
+        default FRIDGE_PANEL_GC9107
+        help
+            M5Stack changed the AtomS3R's 0.85" panel from GC9107 to ST7735 on
+            2026-05-14. Units bought before carry the GC9107. A wrong choice
+            shows a shifted, noisy or mirrored picture, nothing worse.
+
+        config FRIDGE_PANEL_GC9107
+            bool "GC9107 (units before 2026-05-14)"
+        config FRIDGE_PANEL_ST7735
+            bool "ST7735S (units from 2026-05-14)"
+    endchoice
+
+    # The ports of the Atomic Port ABC Base. Check them on the unit before
+    # wiring relays: the pins below are defaults, not verified.
+    config FRIDGE_PIN_K1
+        int "GPIO for relay K1 (compressor block)"
+        range 0 48
+        default 8
+        help
+            Signal of the Mini Relay unit in the C-T loop. Energised = the
+            compressor is blocked.
+
+    config FRIDGE_PIN_K2
+        int "GPIO for relay K2 (evaporator fan)"
+        range 0 48
+        default 6
+
+    config FRIDGE_RELAY_ACTIVE_LOW
+        bool "Relays switch on at a low level"
+        default n
+        help
+            The M5 Mini Relay unit drives its coil through a transistor and
+            switches on at a high level. Set this for a module that pulls in
+            at low.
+
+    config FRIDGE_PIN_ONEWIRE
+        int "GPIO for the 1-Wire bus (DS18B20)"
+        range 0 48
+        default 2
+        help
+            Needs an external 4.7 kOhm pull-up to 3V3.
+
+    config FRIDGE_PIN_PIEZO
+        int "GPIO for the passive piezo"
+        range 0 48
+        default 1
+        help
+            A passive piezo with a series resistor between this pin and GND.
+
+endmenu

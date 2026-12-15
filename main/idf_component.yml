@@ -1,0 +1,8 @@
+## espOS components come from the espos/ submodule, which pins its own
+## registry dependencies (cJSON, mDNS, LittleFS); a copy here could only
+## disagree with them. The DS18B20 driver is the exception: espos_sensors
+## leaves it to the firmware that turns CONFIG_ESPOS_SENSORS_ONEWIRE on.
+dependencies:
+  idf: ">=6.0.0"
+  lvgl/lvgl: "^9.6.0"
+  espressif/ds18b20: "^0.3.1"

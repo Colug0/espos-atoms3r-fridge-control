@@ -1,0 +1,87 @@
+language: en-US
+
+reviews:
+  profile: assertive
+  auto_review:
+    enabled: true
+    auto_incremental_review: true
+    drafts: false
+    # release-please's PRs only bump the version and changelog of changes
+    # already reviewed; dependency bumps come from automation.
+    ignore_title_keywords:
+      - "chore: release"
+      - "[skip review]"
+      - "WIP"
+    ignore_usernames:
+      - "dependabot[bot]"
+      - "github-actions[bot]"
+
+  # Generated or vendored: never authored here.
+  path_filters:
+    - "!managed_components/**"
+    - "!build*/**"
+    - "!espos/**"
+    - "!dependencies.lock"
+    - "!**/*.bin"
+
+  high_level_summary_instructions: |
+    Write summaries in present tense. Describe what the code does, not what it
+    did. Skip filler like "This PR"; go straight to the change.
+
+  path_instructions:
+    - path: "**/*"
+      instructions: |
+        ## Scope
+
+        espos-atoms3r-fridge-control is ESP32-S3 firmware for an M5Stack
+        AtomS3R on espOS. It controls a boat fridge's Secop BD compressor:
+        relay K1 (NC contact in the thermostat's C-T loop) blocks the
+        compressor, relay K2 switches the evaporator fan, DS18B20 sensors on
+        1-Wire measure the box and the evaporator, a piezo and the display
+        raise alarms, and Signal K gets values and notifications.
+
+        ## Safety invariants (AGENTS.md)
+
+        - K1 released (coil off) is the safe state: the mechanical
+          thermostat then controls. Flag any path that energises K1 without
+          a valid, fresh box value, or that skips the minimum run, minimum
+          pause or maximum block time.
+        - The control rules live in components/fridge_logic and are host
+          tested in test/host. Flag control decisions made elsewhere and
+          logic changes without a test.
+        - Sensors are mapped by ROM id, never by bus order.
+        - LVGL is called only from the UI task. Flag lv_* calls elsewhere.
+        - Signal K and config callbacks copy and return; they never block.
+
+        ## Cross-task state
+
+        Anything written on one task and read on another must be atomic or
+        guarded. Flag plain shared scalars.
+
+        ## Boat configuration must never be committed
+
+        No WiFi SSIDs or passwords, no server IPs or hostnames, no API keys or
+        tokens, no `*.pem`, no sensor ROM ids from a boat. Flag any literal
+        that looks like a credential or a LAN address. Exception: 192.168.4.1
+        is the espOS setup portal's fixed address on every device.
+
+        ## Comments
+
+        WHY, not WHAT. Flag comments that restate the code and development
+        narrative. Flag stale references to symbols that no longer exist.
+
+        ## Commit / PR conventions
+
+        - Conventional commits: `<type>(<scope>): <subject>`, imperative,
+          lower case, subject <= 50 chars. Titles become release notes.
+        - No version bumps in feature or fix PRs; release-please owns them.
+
+knowledge_base:
+  linked_repositories:
+    - repository: signalk-espOS/espOS
+      instructions: >-
+        The base this firmware builds on, pinned as the espos/ submodule at a
+        release tag: the CMake prologue, sdkconfig layers, partition tables,
+        the httpd, the Signal K client, OTA, the config store, the 1-Wire
+        wrapper and the tone player. A submodule bump must build against the
+        new tag.
