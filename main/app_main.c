@@ -15,6 +15,8 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "espos.h"
+#include "espos_cfg_keys.h"
+#include "espos_config.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "sensors.h"
@@ -30,6 +32,22 @@ static void log_heap(const char *stage)
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 }
 
+/* The ESP32-S3 restarts without deauthenticating, and the boat's MikroTik
+ * then keeps the old station and delivers nothing to the device for
+ * minutes (seen here after a USB flash, and on espos-din-meter). espOS drops
+ * the first association of every boot when wifi.fresh_assoc is on; it is on
+ * unless the owner has chosen. Costs about two seconds a boot. */
+static esp_err_t default_fresh_assoc(void *arg)
+{
+    if (!espos_config_is_set(ESPOS_CFG_NS_WIFI, ESPOS_CFG_WIFI_FRESH_ASSOC)) {
+        esp_err_t err = espos_config_set_bool(ESPOS_CFG_NS_WIFI, ESPOS_CFG_WIFI_FRESH_ASSOC, true);
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "wifi.fresh_assoc not turned on: %s", esp_err_to_name(err));
+        }
+    }
+    return ESP_OK;
+}
+
 void app_main(void)
 {
     /* First of all: both coils off. A released K1 leaves the compressor to
@@ -42,6 +60,7 @@ void app_main(void)
     espos_start_opts_t opts = ESPOS_START_OPTS_DEFAULT;
     opts.app_name = "fridge-control";
     opts.board = ATOMS3R_BOARD_NAME;
+    opts.before_network = default_fresh_assoc;
     ESP_ERROR_CHECK(espos_start(&opts));
     log_heap("espos");
 
