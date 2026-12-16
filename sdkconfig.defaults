@@ -30,3 +30,14 @@ CONFIG_LV_BUILD_DEMOS=n
 # ---- Main task: espos_start() runs on it; 3584 bytes left too little on
 # the DIN Meter (espos-din-meter, measured).
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=5120
+
+# ---- Config change subscribers: espOS takes six of the default 8, this
+# firmware three (sensors, control, UI). The ninth failed with
+# ESP_ERR_NO_MEM and the UI never started (bench, 2026-12-15).
+CONFIG_ESPOS_CONFIG_MAX_SUBSCRIBERS=12
+
+# ---- Offline Signal K buffer: espOS takes it from internal RAM one message
+# at a time, PSRAM or not. At the 32 KiB default internal RAM fell to 12.1 KB
+# with the server away (bench, 2026-12-15); espOS's own figure for tight
+# boards is 8 KiB. sk.buffer_kb still overrides it per device.
+CONFIG_ESPOS_SK_BUFFER_KB_DEFAULT=8

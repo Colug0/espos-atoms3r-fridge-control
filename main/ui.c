@@ -34,6 +34,9 @@ static const char *TAG = "ui";
 
 #define TICK_MS 10
 #define REDRAW_MS 250
+/* A whole-screen repaint now and then heals any pixel a disturbed SPI
+ * transfer left behind: the labels only repaint their own areas. */
+#define FULL_REFRESH_MS 60000
 #define DEBOUNCE_TICKS 3
 /* A quarter screen per flush, two buffers: 8 KB each of internal DMA RAM. */
 #define BUF_PIXELS (ATOMS3R_LCD_W * ATOMS3R_LCD_H / 4)
@@ -75,6 +78,14 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
     /* LVGL renders little-endian RGB565; the panel takes it big-endian. */
     lv_draw_sw_rgb565_swap(px, (uint32_t)(w * h));
     atoms3r_display_flush(area->x1, area->y1, w, h, px);
+}
+
+/* lv_label_set_text invalidates even when nothing changed. */
+static void set_text(lv_obj_t *l, const char *text)
+{
+    if (strcmp(lv_label_get_text(l), text) != 0) {
+        lv_label_set_text(l, text);
+    }
 }
 
 static lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, lv_color_t color)
@@ -134,32 +145,41 @@ static const char *alarm_label(int id)
 
 static void redraw(const app_status_t *st)
 {
+    static int shown_stage = -1;
+    static int shown_level = -1;
     char buf[24];
     if (st->stage == FRIDGE_STAGE_LOCAL) {
         snprintf(buf, sizeof(buf), "SET %.1f\xC2\xB0", (double)(st->setpoint_k - 273.15f));
-        lv_obj_set_style_text_color(s_top, lv_color_hex(0xA0A0A0), 0);
     } else {
         snprintf(buf, sizeof(buf), "THERMOSTAT");
-        lv_obj_set_style_text_color(s_top, lv_color_hex(0xFFB000), 0);
     }
-    lv_label_set_text(s_top, buf);
+    if ((int)st->stage != shown_stage) {
+        shown_stage = (int)st->stage;
+        lv_obj_set_style_text_color(
+            s_top, st->stage == FRIDGE_STAGE_LOCAL ? lv_color_hex(0xA0A0A0) : lv_color_hex(0xFFB000), 0);
+    }
+    set_text(s_top, buf);
 
     if (st->box_valid) {
         snprintf(buf, sizeof(buf), "%.1f", (double)(st->box_k - 273.15f));
     } else {
         snprintf(buf, sizeof(buf), "--.-");
     }
-    lv_label_set_text(s_temp, buf);
+    set_text(s_temp, buf);
 
-    lv_label_set_text(s_state, st->k1_on ? LV_SYMBOL_PAUSE " blocked" : LV_SYMBOL_PLAY " allowed");
+    set_text(s_state, st->k1_on ? LV_SYMBOL_PAUSE " blocked" : LV_SYMBOL_PLAY " allowed");
 
     if (st->worst_alarm < 0) {
         lv_obj_set_hidden(s_bar, true);
+        shown_level = -1;
     } else {
         lv_obj_set_hidden(s_bar, false);
-        lv_color_t c = st->worst_level == FRIDGE_LEVEL_ALARM ? lv_color_hex(0xC00000) : lv_color_hex(0xB07000);
-        lv_obj_set_style_bg_color(s_bar, c, 0);
-        lv_label_set_text(s_bar_text, alarm_label(st->worst_alarm));
+        if ((int)st->worst_level != shown_level) {
+            shown_level = (int)st->worst_level;
+            lv_color_t c = st->worst_level == FRIDGE_LEVEL_ALARM ? lv_color_hex(0xC00000) : lv_color_hex(0xB07000);
+            lv_obj_set_style_bg_color(s_bar, c, 0);
+        }
+        set_text(s_bar_text, alarm_label(st->worst_alarm));
     }
 }
 
@@ -198,6 +218,7 @@ static void ui_task(void *arg)
     int last_sounding = -1;
     uint32_t last_play = 0;
     uint32_t last_redraw = 0;
+    uint32_t last_full = tick_ms();
     bool lit = false;
 
     reload_tones();
@@ -229,6 +250,10 @@ static void ui_task(void *arg)
             app_status_get(&st);
             if (s_panel_up) {
                 redraw(&st);
+                if (now - last_full >= FULL_REFRESH_MS) {
+                    lv_obj_invalidate(lv_screen_active());
+                    last_full = now;
+                }
             }
             last_redraw = now;
 
@@ -257,6 +282,7 @@ static void ui_task(void *arg)
             /* After the first frame, so the panel never shows RAM noise. */
             atoms3r_backlight_set(BACKLIGHT);
             lit = true;
+            ESP_LOGI(TAG, "first frame at %u ms, backlight on", (unsigned)now);
         }
         vTaskDelay(pdMS_TO_TICKS(TICK_MS));
     }
@@ -297,9 +323,11 @@ esp_err_t ui_start(void)
     if (!s_panel_up) {
         ESP_LOGE(TAG, "display: %s, running without it", esp_err_to_name(err));
     }
+    /* Without the subscription edited tunes apply after a restart; the
+     * alarms must sound regardless. */
     err = espos_config_subscribe(on_config_change, NULL);
     if (err != ESP_OK) {
-        return err;
+        ESP_LOGE(TAG, "config subscription: %s", esp_err_to_name(err));
     }
     return xTaskCreate(ui_task, "fridge_ui", 6144, NULL, 4, NULL) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }
