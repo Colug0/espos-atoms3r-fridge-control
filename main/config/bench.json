@@ -1,0 +1,14 @@
+{
+  "namespace": "bench",
+  "version": 1,
+  "title": "Bench test",
+  "description": "Switch the relays and play a tune by hand, for wiring checks only. The controller keeps running but its relay outputs are overridden. Both switches turn themselves off after the time below and at every restart.",
+  "keys": [
+    {"name": "k1", "type": "bool", "default": false, "title": "Relay K1 on (compressor blocked)"},
+    {"name": "k2", "type": "bool", "default": false, "title": "Relay K2 on (evaporator fan)"},
+    {"name": "minutes", "type": "int", "default": 5, "min": 1, "max": 30, "unit": "min",
+     "title": "Turn the switches off after"},
+    {"name": "tone", "type": "string", "default": "", "maxLength": 31, "title": "Play tune",
+     "description": "Name from the Sound tunes table (boot, tooWarm, tooCold, longRun, sensorFault). Played once each time it is saved."}
+  ]
+}

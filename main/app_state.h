@@ -45,6 +45,7 @@ typedef struct {
     int worst_alarm;          /* fridge_alarm_id_t or -1 */
     fridge_level_t worst_level;
     int sounding_alarm;       /* fridge_alarm_id_t or -1 */
+    bool bench;               /* relays switched by hand (bench.k1/k2) */
 } app_status_t;
 
 void app_state_init(void);

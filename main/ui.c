@@ -56,6 +56,7 @@ static espos_tone_t s_tones[MAX_TONES];
 static size_t s_n_tones;
 static espos_tone_player_t s_player;
 static atomic_bool s_reload_tones;
+static atomic_bool s_bench_tone;
 /* False when the panel failed: alarms still sound and the button still
  * acknowledges them. */
 static bool s_panel_up;
@@ -148,15 +149,19 @@ static void redraw(const app_status_t *st)
     static int shown_stage = -1;
     static int shown_level = -1;
     char buf[24];
-    if (st->stage == FRIDGE_STAGE_LOCAL) {
+    /* What the top line says: 0 local, 1 thermostat, 2 bench test. */
+    int mode = st->bench ? 2 : st->stage == FRIDGE_STAGE_LOCAL ? 0 : 1;
+    static const uint32_t mode_color[] = { 0xA0A0A0, 0xFFB000, 0xFF40FF };
+    if (mode == 2) {
+        snprintf(buf, sizeof(buf), "BENCH TEST");
+    } else if (mode == 0) {
         snprintf(buf, sizeof(buf), "SET %.1f\xC2\xB0", (double)(st->setpoint_k - 273.15f));
     } else {
         snprintf(buf, sizeof(buf), "THERMOSTAT");
     }
-    if ((int)st->stage != shown_stage) {
-        shown_stage = (int)st->stage;
-        lv_obj_set_style_text_color(
-            s_top, st->stage == FRIDGE_STAGE_LOCAL ? lv_color_hex(0xA0A0A0) : lv_color_hex(0xFFB000), 0);
+    if (mode != shown_stage) {
+        shown_stage = mode;
+        lv_obj_set_style_text_color(s_top, lv_color_hex(mode_color[mode]), 0);
     }
     set_text(s_top, buf);
 
@@ -187,6 +192,8 @@ static void on_config_change(const char *ns, const char *key, void *arg)
 {
     if (strcmp(ns, ESPOS_CFG_NS_SOUND) == 0) {
         atomic_store(&s_reload_tones, true);
+    } else if (strcmp(ns, ESPOS_CFG_NS_BENCH) == 0 && strcmp(key, ESPOS_CFG_BENCH_TONE) == 0) {
+        atomic_store(&s_bench_tone, true);
     }
 }
 
@@ -232,6 +239,14 @@ static void ui_task(void *arg)
         uint32_t now = tick_ms();
         if (atomic_exchange(&s_reload_tones, false)) {
             reload_tones();
+        }
+        if (atomic_exchange(&s_bench_tone, false)) {
+            char name[32] = "";
+            espos_config_get_str(ESPOS_CFG_NS_BENCH, ESPOS_CFG_BENCH_TONE, name, sizeof(name), NULL);
+            if (name[0]) {
+                ESP_LOGI(TAG, "bench test: playing '%s'", name);
+                play(name);
+            }
         }
 
         bool down = atoms3r_button_pressed();

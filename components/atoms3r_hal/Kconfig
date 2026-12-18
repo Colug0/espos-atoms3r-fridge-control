@@ -14,20 +14,32 @@ menu "AtomS3R fridge controller"
             bool "ST7735S (units from 2026-05-14)"
     endchoice
 
-    # The ports of the Atomic Port ABC Base. Check them on the unit before
-    # wiring relays: the pins below are defaults, not verified.
+    config FRIDGE_LCD_FLIP
+        bool "Turn the picture by 180 degrees"
+        default y
+        help
+            On: the picture is turned by 180 degrees against M5Stack's own
+            orientation, the way the unit is mounted here. Off: M5Stack's
+            orientation.
+
+    # The ports of the Atomic Port ABC Base, measured on an AtomS3R
+    # (2026-12-16): the Mini Relay unit switches on G38 at port A, G7 at
+    # port B, G5 at port C; G6 is port C's second wire. The second wire of
+    # ports A and B (likely G39, G8) is not verified.
     config FRIDGE_PIN_K1
         int "GPIO for relay K1 (compressor block)"
         range 0 48
-        default 8
+        default 38
         help
-            Signal of the Mini Relay unit in the C-T loop. Energised = the
+            Port A of the ABC base. Signal of the Mini Relay unit in the C-T loop. Energised = the
             compressor is blocked.
 
     config FRIDGE_PIN_K2
         int "GPIO for relay K2 (evaporator fan)"
         range 0 48
-        default 6
+        default 7
+        help
+            Port B of the ABC base.
 
     config FRIDGE_RELAY_ACTIVE_LOW
         bool "Relays switch on at a low level"
@@ -40,15 +52,27 @@ menu "AtomS3R fridge controller"
     config FRIDGE_PIN_ONEWIRE
         int "GPIO for the 1-Wire bus (DS18B20)"
         range 0 48
-        default 2
+        default 39
         help
-            Needs an external 4.7 kOhm pull-up to 3V3.
+            The second wire of port A on the ABC base (the relay unit K1
+            uses only the first). The internal pull-up is switched on; it is
+            too weak for long cables, so add 4.7 kOhm from data to 3V3.
+
+    config FRIDGE_PIEZO_ACTIVE
+        bool "The sounder is an active buzzer"
+        default y
+        help
+            An active buzzer has its own oscillator and one fixed pitch: it
+            sounds whenever its pin is high. The pin is then switched on and
+            off, and the tunes only keep their rhythm. Off: a passive piezo,
+            driven with the note's frequency.
 
     config FRIDGE_PIN_PIEZO
-        int "GPIO for the passive piezo"
+        int "GPIO for the piezo or buzzer"
         range 0 48
-        default 1
+        default 8
         help
-            A passive piezo with a series resistor between this pin and GND.
+            The second wire of port B (the relay unit K2 uses only the first).
+            A passive piezo needs a series resistor to GND.
 
 endmenu

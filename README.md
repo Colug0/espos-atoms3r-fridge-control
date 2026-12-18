@@ -44,10 +44,15 @@ cools, `on` and `off` do what they say.
 | 2 × M5 Mini 3A Relay Unit | K1 compressor block, K2 evaporator fan |
 | 1–3 × DS18B20 | Box air (control sensor), evaporator inlet and outlet (optional) |
 | 4.7 kΩ resistor | 1-Wire pull-up from data to 3V3 |
-| Passive piezo with series resistor | Alarm tunes |
+| Active piezo buzzer (or a passive piezo, Kconfig) | Alarms: short beeps, told apart by count |
 
-Default pins (Kconfig, *not yet checked on the base*): K1 GPIO 8, K2 GPIO 6,
-1-Wire GPIO 2, piezo GPIO 1.
+Default pins (Kconfig): K1 on port A (GPIO 38), K2 on port B (GPIO 7),
+1-Wire on the second wire of port A (GPIO 39), buzzer on the second wire
+of port B (GPIO 8). Port C is free.
+
+For wiring checks, the **Bench test** settings switch K1 and K2 by hand and
+play a tune. The switches turn themselves off after a few minutes and at
+every restart.
 
 ## Settings
 

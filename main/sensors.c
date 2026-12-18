@@ -16,6 +16,7 @@
 #include "esp_log.h"
 #include "espos_cfg_keys.h"
 #include "espos_config.h"
+#include "driver/gpio.h"
 #include "espos_onewire.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -196,6 +197,9 @@ esp_err_t sensors_start(void)
     if (err != ESP_OK) {
         return err;
     }
+    /* espOS does not set the driver's en_pull_up; the internal pull-up keeps
+     * a short bus working until the external 4.7 kOhm is fitted. */
+    gpio_pullup_en(ATOMS3R_PIN_ONEWIRE);
     err = espos_config_subscribe(on_config_change, NULL);
     if (err != ESP_OK) {
         return err;
