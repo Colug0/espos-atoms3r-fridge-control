@@ -210,11 +210,13 @@ static void reload_tones(void)
     ESP_LOGI(TAG, "%u tune(s)", (unsigned)s_n_tones);
 }
 
-static void play(const char *name)
+/* `now` must be the loop's own tick: a start later than the next step's
+ * clock reads as a pass that already ended, and the tune never sounds. */
+static void play(const char *name, uint32_t now)
 {
     int i = espos_tone_library_find(s_tones, s_n_tones, name);
     if (i >= 0) {
-        espos_tone_player_start(&s_player, &s_tones[i], tick_ms());
+        espos_tone_player_start(&s_player, &s_tones[i], now);
     }
 }
 
@@ -232,7 +234,7 @@ static void ui_task(void *arg)
     bool boot_tone = true;
     espos_config_get_bool(ESPOS_CFG_NS_SOUND, ESPOS_CFG_SOUND_BOOT_TONE, &boot_tone);
     if (boot_tone) {
-        play("boot");
+        play("boot", tick_ms());
     }
 
     for (;;) {
@@ -245,7 +247,7 @@ static void ui_task(void *arg)
             espos_config_get_str(ESPOS_CFG_NS_BENCH, ESPOS_CFG_BENCH_TONE, name, sizeof(name), NULL);
             if (name[0]) {
                 ESP_LOGI(TAG, "bench test: playing '%s'", name);
-                play(name);
+                play(name, now);
             }
         }
 
@@ -276,7 +278,7 @@ static void ui_task(void *arg)
             espos_config_get_i32(ESPOS_CFG_NS_SOUND, ESPOS_CFG_SOUND_REPEAT_S, &repeat_s);
             if (st.sounding_alarm >= 0 &&
                 (st.sounding_alarm != last_sounding || now - last_play >= (uint32_t)repeat_s * 1000)) {
-                play(fridge_alarm_key((fridge_alarm_id_t)st.sounding_alarm));
+                play(fridge_alarm_key((fridge_alarm_id_t)st.sounding_alarm), now);
                 last_play = now;
             } else if (st.sounding_alarm < 0 && last_sounding >= 0) {
                 espos_tone_player_stop(&s_player);
