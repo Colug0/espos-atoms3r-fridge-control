@@ -2,13 +2,13 @@
   "namespace": "sound",
   "version": 1,
   "title": "Sound",
-  "description": "Tunes for the piezo, in RTTTL. An alarm plays the tune named like its notification key (tooWarm, tooCold, longRun, sensorFault) until the button is pressed.",
+  "description": "Tunes for the piezo, in RTTTL. An alarm plays the tune named like its notification key (tooWarm, tooCold, longRun, sensorFault) until the button is pressed. The defaults are short beeps told apart by count (long run 1, too cold 2, too warm 3, sensor 2 + 2), so they stay apart on an active buzzer, which keeps only the rhythm.",
   "keys": [
     {
       "name": "tones",
       "type": "string",
       "maxLength": 1999,
-      "default": "[{\"name\":\"boot\",\"rtttl\":\"boot:d=16,o=6,b=200:c,e,g\"},{\"name\":\"tooWarm\",\"rtttl\":\"warm:d=8,o=6,b=180:c7,p,c7,p,c7\"},{\"name\":\"tooCold\",\"rtttl\":\"cold:d=8,o=5,b=180:a,p,a,p,a\"},{\"name\":\"longRun\",\"rtttl\":\"run:d=4,o=6,b=120:e,c\"},{\"name\":\"sensorFault\",\"rtttl\":\"sensor:d=16,o=6,b=200:g,e,c,p,g,e,c\"}]",
+      "default": "[{\"name\":\"boot\",\"rtttl\":\"boot:d=32,o=6,b=150:c\"},{\"name\":\"tooWarm\",\"rtttl\":\"warm:d=16,o=6,b=150:c,4p,c,4p,c\"},{\"name\":\"tooCold\",\"rtttl\":\"cold:d=16,o=6,b=150:c,4p,c\"},{\"name\":\"longRun\",\"rtttl\":\"run:d=16,o=6,b=150:c\"},{\"name\":\"sensorFault\",\"rtttl\":\"sensor:d=16,o=6,b=150:c,8p,c,2p,c,8p,c\"}]",
       "title": "Tunes",
       "x": {"format": "table", "columns": ["name", "rtttl"]}
     },

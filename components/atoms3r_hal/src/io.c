@@ -66,6 +66,18 @@ bool atoms3r_button_pressed(void)
 
 esp_err_t atoms3r_piezo_init(void)
 {
+#if CONFIG_FRIDGE_PIEZO_ACTIVE
+    /* An active buzzer: on or off, its own pitch. */
+    gpio_config_t io = {
+        .pin_bit_mask = 1ULL << ATOMS3R_PIN_PIEZO,
+        .mode = GPIO_MODE_OUTPUT,
+    };
+    ESP_RETURN_ON_ERROR(gpio_config(&io), TAG, "buzzer pin");
+    /* Full drive (about 40 mA): an active buzzer draws 20-30 mA, more than
+     * the default drive is specified for. */
+    ESP_RETURN_ON_ERROR(gpio_set_drive_capability(ATOMS3R_PIN_PIEZO, GPIO_DRIVE_CAP_3), TAG, "buzzer drive");
+    return gpio_set_level(ATOMS3R_PIN_PIEZO, 0);
+#else
     ledc_timer_config_t timer = {
         .speed_mode = LEDC_LOW_SPEED_MODE,
         .duty_resolution = PIEZO_RES,
@@ -82,6 +94,7 @@ esp_err_t atoms3r_piezo_init(void)
         .duty = 0,
     };
     return ledc_channel_config(&ch);
+#endif
 }
 
 void atoms3r_piezo_tone(uint16_t hz)
@@ -91,9 +104,13 @@ void atoms3r_piezo_tone(uint16_t hz)
         return;
     }
     s_hz = hz;
+#if CONFIG_FRIDGE_PIEZO_ACTIVE
+    gpio_set_level(ATOMS3R_PIN_PIEZO, hz ? 1 : 0);
+#else
     if (hz) {
         ledc_set_freq(LEDC_LOW_SPEED_MODE, PIEZO_TIMER, hz);
     }
     ledc_set_duty(LEDC_LOW_SPEED_MODE, PIEZO_CHANNEL, hz ? PIEZO_DUTY_ON : 0);
     ledc_update_duty(LEDC_LOW_SPEED_MODE, PIEZO_CHANNEL);
+#endif
 }

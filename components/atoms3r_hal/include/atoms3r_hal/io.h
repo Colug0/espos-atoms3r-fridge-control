@@ -27,7 +27,8 @@ void atoms3r_relay_set(atoms3r_relay_t r, bool on);
 esp_err_t atoms3r_button_init(void);
 bool atoms3r_button_pressed(void);
 
-/* The piezo on LEDC. 0 Hz is silence. */
+/* The piezo on LEDC, or an active buzzer switched on and off
+ * (CONFIG_FRIDGE_PIEZO_ACTIVE). 0 Hz is silence. */
 esp_err_t atoms3r_piezo_init(void);
 void atoms3r_piezo_tone(uint16_t hz);
 

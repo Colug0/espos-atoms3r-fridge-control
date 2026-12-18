@@ -16,6 +16,7 @@
 #include "esp_log.h"
 #include "espos_cfg_keys.h"
 #include "espos_config.h"
+#include "driver/gpio.h"
 #include "espos_onewire.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -26,8 +27,11 @@ static const char *TAG = "sensors";
 /* 11 bits: 0.125 K in 375 ms. The control band is 2 K wide. */
 #define RESOLUTION_BITS 11
 #define PERIOD_MS 5000
-/* A configured sensor that is missing is looked for again this often. */
+/* The bus is searched again this often while a role is missing or empty,
+ * so a sensor plugged in later is found without a restart. */
 #define RESCAN_MS 60000
+/* Failed conversions in a row before the bus is closed and opened again. */
+#define BUS_FAILS_REOPEN 3
 
 static const char *const ROLE_NAME[APP_SENSOR_COUNT] = {"box", "evaporator inlet", "evaporator outlet"};
 static const char *const ROLE_KEY[APP_SENSOR_COUNT] = {
@@ -43,6 +47,14 @@ static uint64_t s_want[APP_SENSOR_COUNT];
 static espos_ds18b20_handle_t s_dev[APP_SENSOR_COUNT];
 static app_sensors_t s_out;
 static atomic_bool s_remap;
+/* The ROM each role read its last sample from: a value never moves to
+ * another sensor. */
+static uint64_t s_sample_id[APP_SENSOR_COUNT];
+/* True after a bus error: the RMT channel can stay disabled after a failed
+ * transfer, and only closing and opening the bus brings it back. */
+static bool s_bus_bad;
+static bool s_first_done;
+static int s_bus_fails;
 
 static void on_config_change(const char *ns, const char *key, void *arg)
 {
@@ -65,19 +77,72 @@ static uint64_t read_id(const char *key)
     return (end && *end == '\0') ? v : 0;
 }
 
-static void search(void)
+static void close_all(void);
+
+static esp_err_t bus_open(void)
 {
-    s_n_found = 0;
-    esp_err_t err = espos_onewire_search(s_bus, s_found, MAX_ON_BUS, &s_n_found);
+    esp_err_t err = espos_onewire_open(ATOMS3R_PIN_ONEWIRE, &s_bus);
     if (err != ESP_OK) {
-        ESP_LOGW(TAG, "search: %s", esp_err_to_name(err));
-        s_n_found = 0;
-        return;
+        s_bus = NULL;
+        return err;
     }
-    ESP_LOGI(TAG, "%u DS18B20 on the bus", (unsigned)s_n_found);
-    for (size_t i = 0; i < s_n_found; i++) {
-        ESP_LOGI(TAG, "  %016" PRIx64, s_found[i]);
+    /* espOS does not set the driver's en_pull_up; the internal pull-up keeps
+     * a short bus working until the external 4.7 kOhm is fitted. */
+    gpio_pullup_en(ATOMS3R_PIN_ONEWIRE);
+    return ESP_OK;
+}
+
+static void bus_reopen(void)
+{
+    close_all();
+    if (s_bus) {
+        espos_onewire_close(s_bus);
+        s_bus = NULL;
     }
+    esp_err_t err = bus_open();
+    if (err == ESP_OK) {
+        ESP_LOGI(TAG, "bus reopened after an error");
+        s_bus_bad = false;
+    } else {
+        ESP_LOGW(TAG, "bus reopen: %s", esp_err_to_name(err));
+    }
+    s_bus_fails = 0;
+}
+
+/* Returns true when the set of ids on the bus changed. */
+static bool search(void)
+{
+    uint64_t before[MAX_ON_BUS];
+    size_t n_before = s_n_found;
+    memcpy(before, s_found, sizeof(before));
+
+    size_t n = 0;
+    uint64_t found[MAX_ON_BUS];
+    esp_err_t err = s_bus ? espos_onewire_search(s_bus, found, MAX_ON_BUS, &n) : ESP_ERR_INVALID_STATE;
+    if (err != ESP_OK) {
+        /* A failed search is no inventory, not proof of an empty bus: keep
+         * the sensors that are mapped and reading. It leaves the channel in
+         * a state only a reopen clears. */
+        ESP_LOGD(TAG, "search: %s", esp_err_to_name(err));
+        s_bus_bad = true;
+        if (!s_first_done) {
+            ESP_LOGI(TAG, "0 DS18B20 on the bus");
+            s_first_done = true;
+        }
+        return false;
+    }
+    memcpy(s_found, found, n * sizeof(uint64_t));
+    s_n_found = n;
+    /* The first search always reports. */
+    bool changed = !s_first_done || n != n_before || memcmp(before, s_found, n * sizeof(uint64_t)) != 0;
+    s_first_done = true;
+    if (changed) {
+        ESP_LOGI(TAG, "%u DS18B20 on the bus", (unsigned)s_n_found);
+        for (size_t i = 0; i < s_n_found; i++) {
+            ESP_LOGI(TAG, "  %016" PRIx64, s_found[i]);
+        }
+    }
+    return changed;
 }
 
 static bool on_bus(uint64_t id)
@@ -128,6 +193,10 @@ static void map_roles(void)
             ESP_LOGW(TAG, "%s sensor %016" PRIx64 " not on the bus", ROLE_NAME[r], s_want[r]);
             continue;
         }
+        if (s_sample_id[r] != s_want[r]) {
+            o->last_ok_ms = -1;
+            s_sample_id[r] = s_want[r];
+        }
         esp_err_t err = espos_ds18b20_open(s_bus, s_want[r], &s_dev[r]);
         if (err == ESP_OK) {
             espos_ds18b20_set_resolution(s_dev[r], RESOLUTION_BITS);
@@ -140,10 +209,24 @@ static void map_roles(void)
     }
 }
 
-static bool missing_any(void)
+/* A role whose sensor is on the bus but did not open (out of memory, say):
+ * map again even though the ids on the bus stayed the same. */
+static bool unopened_on_bus(void)
 {
     for (int r = 0; r < APP_SENSOR_COUNT; r++) {
-        if (s_out.s[r].assigned && !s_out.s[r].present) {
+        if (s_want[r] && !s_dev[r] && on_bus(s_want[r])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Worth searching again: a configured sensor is missing, or a role has no
+ * sensor yet and a newly plugged one could show its id in the log. */
+static bool want_rescan(void)
+{
+    for (int r = 0; r < APP_SENSOR_COUNT; r++) {
+        if (!s_out.s[r].present) {
             return true;
         }
     }
@@ -160,13 +243,35 @@ static void sensors_task(void *arg)
     for (;;) {
         int64_t now = app_now_ms();
         bool remap = atomic_exchange(&s_remap, false);
-        if (remap || (missing_any() && now - last_scan >= RESCAN_MS)) {
-            search();
-            map_roles();
+        if (remap || ((want_rescan() || s_bus_bad) && now - last_scan >= RESCAN_MS)) {
+            bool reopened = false;
+            if (s_bus_bad || !s_bus) {
+                bus_reopen();
+                reopened = true;
+            }
+            /* Reopening closed every sensor: map again even if the ids
+             * stayed the same. */
+            bool changed = search();
+            if (changed || remap || reopened || unopened_on_bus()) {
+                map_roles();
+            }
             last_scan = now;
         }
 
-        if (espos_onewire_convert_all(s_bus) == ESP_OK) {
+        if (!s_bus) {
+            app_sensors_put(&s_out);
+            vTaskDelay(pdMS_TO_TICKS(PERIOD_MS));
+            continue;
+        }
+        if (espos_onewire_convert_all(s_bus) != ESP_OK) {
+            if (++s_bus_fails >= BUS_FAILS_REOPEN && !s_bus_bad) {
+                ESP_LOGW(TAG, "%d conversions failed: reopening the bus", s_bus_fails);
+                s_bus_bad = true;
+                /* The next rescan reopens; make it the next pass. */
+                last_scan = now - RESCAN_MS;
+            }
+        } else {
+            s_bus_fails = 0;
             vTaskDelay(pdMS_TO_TICKS(espos_ds18b20_convert_ms(RESOLUTION_BITS) + 20));
             for (int r = 0; r < APP_SENSOR_COUNT; r++) {
                 if (!s_dev[r]) {
@@ -192,7 +297,7 @@ esp_err_t sensors_start(void)
     for (int r = 0; r < APP_SENSOR_COUNT; r++) {
         s_out.s[r].last_ok_ms = -1;
     }
-    esp_err_t err = espos_onewire_open(ATOMS3R_PIN_ONEWIRE, &s_bus);
+    esp_err_t err = bus_open();
     if (err != ESP_OK) {
         return err;
     }

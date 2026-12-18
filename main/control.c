@@ -60,12 +60,67 @@ typedef struct {
 } cfg_t;
 
 static atomic_bool s_reload;
+static atomic_bool s_bench_reload;
 
 static void on_config_change(const char *ns, const char *key, void *arg)
 {
     if (strcmp(ns, ESPOS_CFG_NS_FRIDGE) == 0) {
         atomic_store(&s_reload, true);
+    } else if (strcmp(ns, ESPOS_CFG_NS_BENCH) == 0) {
+        atomic_store(&s_bench_reload, true);
     }
+}
+
+/* Bench test: the relays by hand, for wiring checks. Never survives a
+ * restart and switches itself off after bench.minutes, so a forgotten
+ * switch cannot keep the compressor blocked. */
+typedef struct {
+    bool k1, k2;
+    int64_t until_ms;
+} bench_t;
+
+/* Set when clearing the stored switches failed: a switch still reading true
+ * is a leftover of the expired session, not a new request, and must not
+ * take the relays again. Cleared once both switches read false. */
+static bool s_bench_stale;
+
+static bool bench_clear(void);
+
+static void bench_load(bench_t *b, int64_t now)
+{
+    bool was = b->k1 || b->k2;
+    b->k1 = false;
+    b->k2 = false;
+    int32_t minutes = 5;
+    espos_config_get_bool(ESPOS_CFG_NS_BENCH, ESPOS_CFG_BENCH_K1, &b->k1);
+    espos_config_get_bool(ESPOS_CFG_NS_BENCH, ESPOS_CFG_BENCH_K2, &b->k2);
+    espos_config_get_i32(ESPOS_CFG_NS_BENCH, ESPOS_CFG_BENCH_MINUTES, &minutes);
+    if (s_bench_stale) {
+        if (b->k1 || b->k2) {
+            b->k1 = b->k2 = false;
+            bench_clear(); /* try again; the switches stay ignored meanwhile */
+            return;
+        }
+        s_bench_stale = false;
+    }
+    if ((b->k1 || b->k2) && !was) {
+        b->until_ms = now + (int64_t)minutes * 60000;
+        ESP_LOGW(TAG, "bench test: relays by hand for %d min", (int)minutes);
+    } else if (!(b->k1 || b->k2) && was) {
+        ESP_LOGI(TAG, "bench test off: relays back to the controller");
+    }
+}
+
+static bool bench_clear(void)
+{
+    esp_err_t e1 = espos_config_set_bool(ESPOS_CFG_NS_BENCH, ESPOS_CFG_BENCH_K1, false);
+    esp_err_t e2 = espos_config_set_bool(ESPOS_CFG_NS_BENCH, ESPOS_CFG_BENCH_K2, false);
+    if (e1 != ESP_OK || e2 != ESP_OK) {
+        ESP_LOGE(TAG, "bench test: clearing the switches failed (%s, %s)", esp_err_to_name(e1), esp_err_to_name(e2));
+        s_bench_stale = true;
+        return false;
+    }
+    return true;
 }
 
 static float get_f(const char *key)
@@ -188,6 +243,8 @@ static void control_task(void *arg)
     bool prev_k1 = false, prev_fan = false, prev_demand = false;
     fridge_stage_t prev_stage = ctrl.stage;
     fridge_reason_t prev_reason = ctrl.reason;
+    bench_t bench = { 0 };
+    bool prev_bench = false;
     TickType_t wake = xTaskGetTickCount();
 
     for (;;) {
@@ -195,6 +252,22 @@ static void control_task(void *arg)
             load_cfg(&cfg);
         }
         now = app_now_ms();
+        if (atomic_exchange(&s_bench_reload, false)) {
+            bench_load(&bench, now);
+        }
+        bool bench_on = bench.k1 || bench.k2;
+        if (bench_on && now >= bench.until_ms) {
+            ESP_LOGW(TAG, "bench test: time is up");
+            bench_clear(); /* the change callback reloads it as off */
+            bench.k1 = bench.k2 = false;
+            bench_on = false;
+        }
+        if (prev_bench && !bench_on) {
+            /* The controller's run and pause timers saw transitions the
+             * relay never made. Hand back as at power-on: K1 released,
+             * timers from now. */
+            fridge_ctrl_init(&ctrl, now);
+        }
         app_sensors_t sens;
         app_sensors_get(&sens);
         const app_sensor_t *box = &sens.s[APP_SENSOR_BOX];
@@ -211,13 +284,17 @@ static void control_task(void *arg)
 
         bool fan = cfg.fan == FAN_ON ||
                    (cfg.fan == FAN_AUTO && ctrl.stage == FRIDGE_STAGE_LOCAL && ctrl.demand && !ctrl.k1_on);
-        atoms3r_relay_set(ATOMS3R_RELAY_K1, ctrl.k1_on);
-        atoms3r_relay_set(ATOMS3R_RELAY_K2, fan);
+        /* What the relays do: the bench test overrides the controller. */
+        bool out_k1 = bench_on ? bench.k1 : ctrl.k1_on;
+        bool out_fan = bench_on ? bench.k2 : fan;
+        atoms3r_relay_set(ATOMS3R_RELAY_K1, out_k1);
+        atoms3r_relay_set(ATOMS3R_RELAY_K2, out_fan);
 
         fridge_alarm_in_t in = {
             .box_valid = box_valid,
             .box_k = box->value_k,
-            .cooling = ctrl.stage == FRIDGE_STAGE_LOCAL && ctrl.demand && !ctrl.k1_on,
+            /* What the relay does: a bench block is no compressor run. */
+            .cooling = ctrl.stage == FRIDGE_STAGE_LOCAL && ctrl.demand && !out_k1,
             .evap_fault = evap_fault,
         };
         bool alarm_changed = fridge_alarms_step(&alarms, &cfg.alarm, now, &in);
@@ -226,11 +303,12 @@ static void control_task(void *arg)
             ESP_LOGI(TAG, "alarms acknowledged");
         }
 
-        bool changed = ctrl.k1_on != prev_k1 || fan != prev_fan || ctrl.demand != prev_demand ||
-                       ctrl.stage != prev_stage || ctrl.reason != prev_reason;
+        bool changed = out_k1 != prev_k1 || out_fan != prev_fan || ctrl.demand != prev_demand ||
+                       ctrl.stage != prev_stage || ctrl.reason != prev_reason || bench_on != prev_bench;
         if (changed) {
-            ESP_LOGI(TAG, "K1 %s, fan %s, %s: %s (box %s%.1f °C)", ctrl.k1_on ? "on (blocked)" : "off (allowed)",
-                     fan ? "on" : "off", fridge_stage_name(ctrl.stage), fridge_reason_text(ctrl.reason),
+            ESP_LOGI(TAG, "K1 %s, fan %s, %s: %s (box %s%.1f °C)", out_k1 ? "on (blocked)" : "off (allowed)",
+                     out_fan ? "on" : "off", fridge_stage_name(ctrl.stage),
+                     bench_on ? "bench test" : fridge_reason_text(ctrl.reason),
                      box_valid ? "" : "invalid, ", (double)(box->value_k - 273.15f));
         }
         if (changed || now - last_publish >= PUBLISH_MS) {
@@ -242,10 +320,11 @@ static void control_task(void *arg)
                 publish_temp(P_EVAP_OUT, evap_valid[1], sens.s[APP_SENSOR_EVAP_OUT].value_k);
             }
             espos_sk_publish_string(P_STAGE, fridge_stage_name(ctrl.stage));
-            espos_sk_publish_string(P_REASON, fridge_reason_text(ctrl.reason));
-            espos_sk_publish_bool(P_ALLOWED, !ctrl.k1_on);
+            espos_sk_publish_string(P_REASON,
+                                    bench_on ? "bench test: relays switched by hand" : fridge_reason_text(ctrl.reason));
+            espos_sk_publish_bool(P_ALLOWED, !out_k1);
             espos_sk_publish_bool(P_DEMAND, ctrl.demand);
-            espos_sk_publish_bool(P_FAN, fan);
+            espos_sk_publish_bool(P_FAN, out_fan);
             espos_sk_publish_number(P_SETPOINT, cfg.ctrl.setpoint_k);
             last_publish = now;
         }
@@ -263,11 +342,12 @@ static void control_task(void *arg)
             }
             last_notify = now;
         }
-        prev_k1 = ctrl.k1_on;
-        prev_fan = fan;
+        prev_k1 = out_k1;
+        prev_fan = out_fan;
         prev_demand = ctrl.demand;
         prev_stage = ctrl.stage;
         prev_reason = ctrl.reason;
+        prev_bench = bench_on;
 
         int worst = fridge_alarms_worst(&alarms);
         app_status_t st = {
@@ -275,12 +355,13 @@ static void control_task(void *arg)
             .box_k = box->value_k,
             .setpoint_k = cfg.ctrl.setpoint_k,
             .stage = ctrl.stage,
-            .k1_on = ctrl.k1_on,
+            .k1_on = out_k1,
             .demand = ctrl.demand,
-            .fan_on = fan,
+            .fan_on = out_fan,
             .worst_alarm = worst,
             .worst_level = worst >= 0 ? alarms.level[worst] : FRIDGE_LEVEL_NORMAL,
             .sounding_alarm = fridge_alarms_sounding(&alarms),
+            .bench = bench_on,
         };
         app_status_put(&st);
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(STEP_MS));
@@ -289,6 +370,7 @@ static void control_task(void *arg)
 
 esp_err_t control_start(void)
 {
+    bench_clear(); /* a bench switch left on before a restart stays off */
     esp_err_t err = espos_config_subscribe(on_config_change, NULL);
     if (err != ESP_OK) {
         return err;

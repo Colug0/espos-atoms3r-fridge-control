@@ -48,10 +48,22 @@ This repo is the controller on top.
   so it is a build choice.
 * The backlight is the **W channel of an LP5562** on the internal I2C (SDA
   G45, SCL G0, address 0x30), not a GPIO. Without it the panel stays dark.
-* The Port ABC Base pins (`CONFIG_FRIDGE_PIN_K1/K2/ONEWIRE/PIEZO`) are
-  defaults, not checked against the base. Verify each one on the unit (relay
-  click, LED, meter) before wiring anything to the compressor.
-* The 1-Wire bus needs an external 4.7 kΩ pull-up to 3V3.
+* The Port ABC Base pins (`CONFIG_FRIDGE_PIN_K1/K2/ONEWIRE/PIEZO`): the
+  relay unit switches on G38 at port A, G7 at port B and G5 at port C
+  (measured on an AtomS3R, 2026-12-16). The 1-Wire bus is on G39, the second
+  wire of port A; the buzzer is on G8, the second wire
+  of port B. Port C stays free (G5, G6; both can read analog). Check
+  a pin on the unit (bench test, relay click, meter) before wiring anything
+  to the compressor.
+* The `bench` settings switch the relays and play a tune by hand. They turn
+  themselves off after `bench.minutes` and at every restart; keep it that
+  way, a forgotten switch must never leave the compressor blocked. The bench
+  bypasses the run and pause timers on purpose: energised K1 only blocks,
+  and `bench.minutes` (at most 30) stays below the 60 min block limit. When
+  the test ends the controller starts afresh, as at power-on (K1 released),
+  and switches left true by a failed clear are ignored until they read false.
+* The 1-Wire bus needs an external 4.7 kΩ pull-up to 3V3; the internal
+  pull-up is on but too weak for long cables.
 * `espos_start_opts_t.board` is `"M5Stack AtomS3R"` and the CMake project
   name is `fridge_control`. Never change either: OTA and the registry match
   on them.
