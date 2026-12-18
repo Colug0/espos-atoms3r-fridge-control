@@ -53,11 +53,12 @@ static const init_cmd_t s_init[] = {
     {0x29, 0, {0}, 100},                                   /* DISPON */
 };
 static const char *const PANEL_NAME = "ST7735S";
-/* 132x132 controller RAM, board offset (2, 1) at offset_rotation 2.
- * Turned by 180 degrees the margins swap sides (not checked on a unit). */
+/* 132x162 controller RAM (ST7735S datasheet). Unflipped the window sits at
+ * (2, 3); turned by 180 degrees the margins swap sides: 132-128-2 = 2 and
+ * 162-128-3 = 31. Not checked on a unit, the board here has a GC9107. */
 #if CONFIG_FRIDGE_LCD_FLIP
 #define LCD_X_OFS 2
-#define LCD_Y_OFS 1
+#define LCD_Y_OFS 31
 #define LCD_MADCTL 0x08 /* BGR */
 #else
 #define LCD_X_OFS 2

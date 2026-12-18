@@ -59,7 +59,9 @@ This repo is the controller on top.
   themselves off after `bench.minutes` and at every restart; keep it that
   way, a forgotten switch must never leave the compressor blocked. The bench
   bypasses the run and pause timers on purpose: energised K1 only blocks,
-  and `bench.minutes` (at most 30) stays below the 60 min block limit.
+  and `bench.minutes` (at most 30) stays below the 60 min block limit. When
+  the test ends the controller starts afresh, as at power-on (K1 released),
+  and switches left true by a failed clear are ignored until they read false.
 * The 1-Wire bus needs an external 4.7 kΩ pull-up to 3V3; the internal
   pull-up is on but too weak for long cables.
 * `espos_start_opts_t.board` is `"M5Stack AtomS3R"` and the CMake project

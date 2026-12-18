@@ -79,6 +79,13 @@ typedef struct {
     int64_t until_ms;
 } bench_t;
 
+/* Set when clearing the stored switches failed: a switch still reading true
+ * is a leftover of the expired session, not a new request, and must not
+ * take the relays again. Cleared once both switches read false. */
+static bool s_bench_stale;
+
+static bool bench_clear(void);
+
 static void bench_load(bench_t *b, int64_t now)
 {
     bool was = b->k1 || b->k2;
@@ -88,6 +95,14 @@ static void bench_load(bench_t *b, int64_t now)
     espos_config_get_bool(ESPOS_CFG_NS_BENCH, ESPOS_CFG_BENCH_K1, &b->k1);
     espos_config_get_bool(ESPOS_CFG_NS_BENCH, ESPOS_CFG_BENCH_K2, &b->k2);
     espos_config_get_i32(ESPOS_CFG_NS_BENCH, ESPOS_CFG_BENCH_MINUTES, &minutes);
+    if (s_bench_stale) {
+        if (b->k1 || b->k2) {
+            b->k1 = b->k2 = false;
+            bench_clear(); /* try again; the switches stay ignored meanwhile */
+            return;
+        }
+        s_bench_stale = false;
+    }
     if ((b->k1 || b->k2) && !was) {
         b->until_ms = now + (int64_t)minutes * 60000;
         ESP_LOGW(TAG, "bench test: relays by hand for %d min", (int)minutes);
@@ -96,15 +111,16 @@ static void bench_load(bench_t *b, int64_t now)
     }
 }
 
-/* The relays follow the local bench_t, not the stored switches: a failed
- * write only leaves a stale setting, which the next restart clears again. */
-static void bench_clear(void)
+static bool bench_clear(void)
 {
     esp_err_t e1 = espos_config_set_bool(ESPOS_CFG_NS_BENCH, ESPOS_CFG_BENCH_K1, false);
     esp_err_t e2 = espos_config_set_bool(ESPOS_CFG_NS_BENCH, ESPOS_CFG_BENCH_K2, false);
     if (e1 != ESP_OK || e2 != ESP_OK) {
         ESP_LOGE(TAG, "bench test: clearing the switches failed (%s, %s)", esp_err_to_name(e1), esp_err_to_name(e2));
+        s_bench_stale = true;
+        return false;
     }
+    return true;
 }
 
 static float get_f(const char *key)
@@ -246,6 +262,12 @@ static void control_task(void *arg)
             bench.k1 = bench.k2 = false;
             bench_on = false;
         }
+        if (prev_bench && !bench_on) {
+            /* The controller's run and pause timers saw transitions the
+             * relay never made. Hand back as at power-on: K1 released,
+             * timers from now. */
+            fridge_ctrl_init(&ctrl, now);
+        }
         app_sensors_t sens;
         app_sensors_get(&sens);
         const app_sensor_t *box = &sens.s[APP_SENSOR_BOX];
@@ -271,7 +293,8 @@ static void control_task(void *arg)
         fridge_alarm_in_t in = {
             .box_valid = box_valid,
             .box_k = box->value_k,
-            .cooling = ctrl.stage == FRIDGE_STAGE_LOCAL && ctrl.demand && !ctrl.k1_on,
+            /* What the relay does: a bench block is no compressor run. */
+            .cooling = ctrl.stage == FRIDGE_STAGE_LOCAL && ctrl.demand && !out_k1,
             .evap_fault = evap_fault,
         };
         bool alarm_changed = fridge_alarms_step(&alarms, &cfg.alarm, now, &in);

@@ -248,6 +248,8 @@ static void ui_task(void *arg)
             if (name[0]) {
                 ESP_LOGI(TAG, "bench test: playing '%s'", name);
                 play(name, now);
+                /* Consumed: saving the same name again plays it again. */
+                espos_config_set_str(ESPOS_CFG_NS_BENCH, ESPOS_CFG_BENCH_TONE, "");
             }
         }
 

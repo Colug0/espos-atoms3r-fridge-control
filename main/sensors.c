@@ -47,9 +47,13 @@ static uint64_t s_want[APP_SENSOR_COUNT];
 static espos_ds18b20_handle_t s_dev[APP_SENSOR_COUNT];
 static app_sensors_t s_out;
 static atomic_bool s_remap;
+/* The ROM each role read its last sample from: a value never moves to
+ * another sensor. */
+static uint64_t s_sample_id[APP_SENSOR_COUNT];
 /* True after a bus error: the RMT channel can stay disabled after a failed
  * transfer, and only closing and opening the bus brings it back. */
 static bool s_bus_bad;
+static bool s_first_done;
 static int s_bus_fails;
 
 static void on_config_change(const char *ns, const char *key, void *arg)
@@ -113,19 +117,25 @@ static bool search(void)
     memcpy(before, s_found, sizeof(before));
 
     size_t n = 0;
-    esp_err_t err = s_bus ? espos_onewire_search(s_bus, s_found, MAX_ON_BUS, &n) : ESP_ERR_INVALID_STATE;
+    uint64_t found[MAX_ON_BUS];
+    esp_err_t err = s_bus ? espos_onewire_search(s_bus, found, MAX_ON_BUS, &n) : ESP_ERR_INVALID_STATE;
     if (err != ESP_OK) {
-        /* An empty bus answers no presence pulse: that is "none", and it
-         * leaves the channel in a state only a reopen clears. */
+        /* A failed search is no inventory, not proof of an empty bus: keep
+         * the sensors that are mapped and reading. It leaves the channel in
+         * a state only a reopen clears. */
         ESP_LOGD(TAG, "search: %s", esp_err_to_name(err));
         s_bus_bad = true;
-        n = 0;
+        if (!s_first_done) {
+            ESP_LOGI(TAG, "0 DS18B20 on the bus");
+            s_first_done = true;
+        }
+        return false;
     }
+    memcpy(s_found, found, n * sizeof(uint64_t));
     s_n_found = n;
-    /* The first search always reports, "0 DS18B20" included. */
-    static bool s_searched;
-    bool changed = !s_searched || n != n_before || memcmp(before, s_found, n * sizeof(uint64_t)) != 0;
-    s_searched = true;
+    /* The first search always reports. */
+    bool changed = !s_first_done || n != n_before || memcmp(before, s_found, n * sizeof(uint64_t)) != 0;
+    s_first_done = true;
     if (changed) {
         ESP_LOGI(TAG, "%u DS18B20 on the bus", (unsigned)s_n_found);
         for (size_t i = 0; i < s_n_found; i++) {
@@ -183,6 +193,10 @@ static void map_roles(void)
             ESP_LOGW(TAG, "%s sensor %016" PRIx64 " not on the bus", ROLE_NAME[r], s_want[r]);
             continue;
         }
+        if (s_sample_id[r] != s_want[r]) {
+            o->last_ok_ms = -1;
+            s_sample_id[r] = s_want[r];
+        }
         esp_err_t err = espos_ds18b20_open(s_bus, s_want[r], &s_dev[r]);
         if (err == ESP_OK) {
             espos_ds18b20_set_resolution(s_dev[r], RESOLUTION_BITS);
@@ -193,6 +207,18 @@ static void map_roles(void)
             ESP_LOGW(TAG, "%s sensor %016" PRIx64 ": %s", ROLE_NAME[r], s_want[r], esp_err_to_name(err));
         }
     }
+}
+
+/* A role whose sensor is on the bus but did not open (out of memory, say):
+ * map again even though the ids on the bus stayed the same. */
+static bool unopened_on_bus(void)
+{
+    for (int r = 0; r < APP_SENSOR_COUNT; r++) {
+        if (s_want[r] && !s_dev[r] && on_bus(s_want[r])) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /* Worth searching again: a configured sensor is missing, or a role has no
@@ -226,7 +252,7 @@ static void sensors_task(void *arg)
             /* Reopening closed every sensor: map again even if the ids
              * stayed the same. */
             bool changed = search();
-            if (changed || remap || reopened) {
+            if (changed || remap || reopened || unopened_on_bus()) {
                 map_roles();
             }
             last_scan = now;
