@@ -368,6 +368,7 @@ static void control_task(void *arg)
             .box_k = box->value_k,
             .setpoint_k = cfg.ctrl.setpoint_k,
             .stage = ctrl.stage,
+            .reason = ctrl.reason,
             .k1_on = out_k1,
             .demand = ctrl.demand,
             .fan_on = out_fan,
@@ -375,7 +376,11 @@ static void control_task(void *arg)
             .worst_level = worst >= 0 ? alarms.level[worst] : FRIDGE_LEVEL_NORMAL,
             .sounding_alarm = fridge_alarms_sounding(&alarms),
             .bench = bench_on,
+            .bench_left_s = bench_on ? (int32_t)((bench.until_ms - now + 999) / 1000) : 0,
         };
+        for (int id = 0; id < FRIDGE_ALARM_COUNT; id++) {
+            st.alarm_level[id] = alarms.level[id];
+        }
         app_status_put(&st);
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(STEP_MS));
     }

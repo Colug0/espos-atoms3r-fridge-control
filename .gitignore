@@ -26,3 +26,7 @@ build-host/
 
 # Local Claude Code settings.
 .claude/
+
+# Web UI build output; ui-dist/ (gzipped) is what gets committed.
+ui/node_modules/
+ui/dist/

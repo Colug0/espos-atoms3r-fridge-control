@@ -67,6 +67,13 @@ For wiring checks, the **Bench test** settings switch K1 and K2 by hand and
 play a tune. The switches turn themselves off after a few minutes and at
 every restart.
 
+The **Hardware** tab of the web UI shows every reading once a second: the
+three temperatures with their sensor ids, every DS18B20 on the bus, both
+relays, the controller's stage and reason, the alarms and the free RAM.
+Its K1 and K2 buttons show each relay's state and switch it through the
+bench test, so the same safeguards apply. The data comes from
+`GET /api/v1/app/status`.
+
 ## Settings
 
 In the device's web UI, namespace **Fridge**:
@@ -108,6 +115,10 @@ git submodule update --init --recursive
 scripts/build.sh -B build build
 scripts/host-test.sh
 ```
+
+The web UI (espOS's pages plus the Hardware tab) is built into `ui-dist/`,
+which is committed, so a firmware build needs no Node. After a change in
+`ui/`: `cd ui && npm ci && npm run build` (Node 22.18 or later).
 
 ## Licence
 

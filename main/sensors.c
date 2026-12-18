@@ -133,6 +133,9 @@ static bool search(void)
     }
     memcpy(s_found, found, n * sizeof(uint64_t));
     s_n_found = n;
+    _Static_assert(APP_BUS_MAX >= MAX_ON_BUS, "the bus list must hold a whole search");
+    memcpy(s_out.bus, found, n * sizeof(uint64_t));
+    s_out.n_bus = (uint8_t)n;
     /* The first search always reports. */
     bool changed = !s_first_done || n != n_before || memcmp(before, s_found, n * sizeof(uint64_t)) != 0;
     s_first_done = true;
@@ -185,6 +188,7 @@ static void map_roles(void)
     }
     for (int r = 0; r < APP_SENSOR_COUNT; r++) {
         app_sensor_t *o = &s_out.s[r];
+        o->id = s_want[r];
         o->assigned = s_want[r] != 0;
         if (!o->assigned) {
             continue;

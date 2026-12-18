@@ -8,6 +8,7 @@
  */
 #include <stdbool.h>
 
+#include "api.h"
 #include "app_state.h"
 #include "atoms3r_hal/board.h"
 #include "atoms3r_hal/io.h"
@@ -82,6 +83,10 @@ void app_main(void)
     err = ui_start();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "ui: %s", esp_err_to_name(err));
+    }
+    err = api_start();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "api: %s", esp_err_to_name(err));
     }
     log_heap("running");
 
