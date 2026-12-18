@@ -22,6 +22,7 @@
 #include "freertos/task.h"
 #include "fridge_logic/alarms.h"
 #include "fridge_logic/controller.h"
+#include "fridge_logic/fan.h"
 
 static const char *TAG = "control";
 
@@ -50,13 +51,11 @@ static const char *TAG = "control";
 #define P_SETPOINT "electrical.refrigerator.control.setpoint"
 #define P_NOTIFY "notifications.refrigerator."
 
-typedef enum { FAN_AUTO, FAN_OFF, FAN_ON } fan_mode_t;
-
 typedef struct {
     fridge_ctrl_cfg_t ctrl;
     fridge_alarm_cfg_t alarm;
     uint32_t stale_s;
-    fan_mode_t fan;
+    fridge_fan_cfg_t fan;
 } cfg_t;
 
 static atomic_bool s_reload;
@@ -152,12 +151,15 @@ static void load_cfg(cfg_t *c)
     c->alarm.long_run_s = get_u(ESPOS_CFG_FRIDGE_LONG_RUN_S);
     c->alarm.sensor_s = get_u(ESPOS_CFG_FRIDGE_SENSOR_S);
     c->stale_s = get_u(ESPOS_CFG_FRIDGE_STALE_S);
-    char mode[8] = "auto";
+    char mode[16] = "auto";
     espos_config_get_str(ESPOS_CFG_NS_FRIDGE, ESPOS_CFG_FRIDGE_FAN_MODE, mode, sizeof(mode), NULL);
-    c->fan = strcmp(mode, "on") == 0 ? FAN_ON : strcmp(mode, "off") == 0 ? FAN_OFF : FAN_AUTO;
-    ESP_LOGI(TAG, "setpoint %.1f °C, +%.1f/-%.1f K, run %u s, pause %u s, block %u s, fan %s",
+    c->fan.mode = fridge_fan_mode_parse(mode);
+    c->fan.time_s = get_u(ESPOS_CFG_FRIDGE_FAN_TIME_S);
+    c->fan.evap_delta_k = get_f(ESPOS_CFG_FRIDGE_FAN_EVAP_DELTA);
+    ESP_LOGI(TAG, "setpoint %.1f °C, +%.1f/-%.1f K, run %u s, pause %u s, block %u s, fan %s (%u s, %.1f K)",
              (double)(c->ctrl.setpoint_k - 273.15f), (double)c->ctrl.hyst_on_k, (double)c->ctrl.hyst_off_k,
-             (unsigned)c->ctrl.min_run_s, (unsigned)c->ctrl.min_pause_s, (unsigned)c->ctrl.max_block_s, mode);
+             (unsigned)c->ctrl.min_run_s, (unsigned)c->ctrl.min_pause_s, (unsigned)c->ctrl.max_block_s,
+             fridge_fan_mode_name(c->fan.mode), (unsigned)c->fan.time_s, (double)c->fan.evap_delta_k);
 }
 
 static bool sensor_valid(const app_sensor_t *s, int64_t now, uint32_t stale_s, float lo, float hi)
@@ -238,6 +240,8 @@ static void control_task(void *arg)
     int64_t now = app_now_ms();
     fridge_ctrl_init(&ctrl, now);
     fridge_alarms_init(&alarms);
+    fridge_fan_t fan_state;
+    fridge_fan_init(&fan_state);
     int64_t last_publish = now - PUBLISH_MS;
     int64_t last_notify = now;
     bool prev_k1 = false, prev_fan = false, prev_demand = false;
@@ -282,10 +286,19 @@ static void control_task(void *arg)
 
         fridge_ctrl_step(&ctrl, &cfg.ctrl, now, box_valid, box->value_k);
 
-        bool fan = cfg.fan == FAN_ON ||
-                   (cfg.fan == FAN_AUTO && ctrl.stage == FRIDGE_STAGE_LOCAL && ctrl.demand && !ctrl.k1_on);
         /* What the relays do: the bench test overrides the controller. */
         bool out_k1 = bench_on ? bench.k1 : ctrl.k1_on;
+        /* In the local stage K1 released means the compressor runs: the
+         * thermostat is set colder than the setpoint. */
+        fridge_fan_in_t fan_in = {
+            .known = ctrl.stage == FRIDGE_STAGE_LOCAL,
+            .running = ctrl.stage == FRIDGE_STAGE_LOCAL && !out_k1,
+            .box_valid = box_valid,
+            .box_k = box->value_k,
+            .evap_valid = evap_valid[1],
+            .evap_k = sens.s[APP_SENSOR_EVAP_OUT].value_k,
+        };
+        bool fan = fridge_fan_step(&fan_state, &cfg.fan, now, &fan_in);
         bool out_fan = bench_on ? bench.k2 : fan;
         atoms3r_relay_set(ATOMS3R_RELAY_K1, out_k1);
         atoms3r_relay_set(ATOMS3R_RELAY_K2, out_fan);

@@ -32,8 +32,21 @@ allowed from setpoint + 1 K and blocked again at setpoint − 1 K. In every
 state K1 keeps a minimum run (3 min) and a minimum pause (5 min), and a block
 longer than 60 min is lifted whatever the controller wants.
 
-Relay K2 switches the evaporator fan: `auto` runs it while the controller
-cools, `on` and `off` do what they say.
+Relay K2 switches the evaporator fan (`fan_mode`, time x = `fan_time_s`):
+
+| Mode | Fan runs |
+|---|---|
+| `auto` | while the compressor runs |
+| `start` | for x from each compressor start |
+| `delay` | from x after a start until the stop |
+| `afterrun` | while the compressor runs and x after the stop |
+| `afteronly` | only for x after each stop |
+| `evap` | while the evaporator outlet is `fan_evap_delta` colder than the box (off 1 K below) |
+| `on`, `off` | always, never |
+
+The device does not measure the compressor current: in the local stage it
+counts K1 released as running. When the thermostat controls, it cannot tell,
+and every compressor mode follows the `evap` rule instead.
 
 ## Hardware
 
@@ -59,7 +72,7 @@ every restart.
 In the device's web UI, namespace **Fridge**:
 
 * Control: setpoint, hysteresis, minimum run and pause, maximum block, fan
-  mode.
+  mode, fan time and the evaporator difference of the `evap` mode.
 * Sensors: ROM ids of the box and evaporator sensors (the log lists every
   sensor found at start), and how old a value may get.
 * Alarms: too warm (default above 16 °C for 30 min), too cold (below 6 °C for
