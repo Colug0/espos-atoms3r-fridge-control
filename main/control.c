@@ -96,10 +96,15 @@ static void bench_load(bench_t *b, int64_t now)
     }
 }
 
+/* The relays follow the local bench_t, not the stored switches: a failed
+ * write only leaves a stale setting, which the next restart clears again. */
 static void bench_clear(void)
 {
-    espos_config_set_bool(ESPOS_CFG_NS_BENCH, ESPOS_CFG_BENCH_K1, false);
-    espos_config_set_bool(ESPOS_CFG_NS_BENCH, ESPOS_CFG_BENCH_K2, false);
+    esp_err_t e1 = espos_config_set_bool(ESPOS_CFG_NS_BENCH, ESPOS_CFG_BENCH_K1, false);
+    esp_err_t e2 = espos_config_set_bool(ESPOS_CFG_NS_BENCH, ESPOS_CFG_BENCH_K2, false);
+    if (e1 != ESP_OK || e2 != ESP_OK) {
+        ESP_LOGE(TAG, "bench test: clearing the switches failed (%s, %s)", esp_err_to_name(e1), esp_err_to_name(e2));
+    }
 }
 
 static float get_f(const char *key)
@@ -257,8 +262,11 @@ static void control_task(void *arg)
 
         bool fan = cfg.fan == FAN_ON ||
                    (cfg.fan == FAN_AUTO && ctrl.stage == FRIDGE_STAGE_LOCAL && ctrl.demand && !ctrl.k1_on);
-        atoms3r_relay_set(ATOMS3R_RELAY_K1, bench_on ? bench.k1 : ctrl.k1_on);
-        atoms3r_relay_set(ATOMS3R_RELAY_K2, bench_on ? bench.k2 : fan);
+        /* What the relays do: the bench test overrides the controller. */
+        bool out_k1 = bench_on ? bench.k1 : ctrl.k1_on;
+        bool out_fan = bench_on ? bench.k2 : fan;
+        atoms3r_relay_set(ATOMS3R_RELAY_K1, out_k1);
+        atoms3r_relay_set(ATOMS3R_RELAY_K2, out_fan);
 
         fridge_alarm_in_t in = {
             .box_valid = box_valid,
@@ -272,11 +280,12 @@ static void control_task(void *arg)
             ESP_LOGI(TAG, "alarms acknowledged");
         }
 
-        bool changed = ctrl.k1_on != prev_k1 || fan != prev_fan || ctrl.demand != prev_demand ||
+        bool changed = out_k1 != prev_k1 || out_fan != prev_fan || ctrl.demand != prev_demand ||
                        ctrl.stage != prev_stage || ctrl.reason != prev_reason || bench_on != prev_bench;
         if (changed) {
-            ESP_LOGI(TAG, "K1 %s, fan %s, %s: %s (box %s%.1f °C)", ctrl.k1_on ? "on (blocked)" : "off (allowed)",
-                     fan ? "on" : "off", fridge_stage_name(ctrl.stage), fridge_reason_text(ctrl.reason),
+            ESP_LOGI(TAG, "K1 %s, fan %s, %s: %s (box %s%.1f °C)", out_k1 ? "on (blocked)" : "off (allowed)",
+                     out_fan ? "on" : "off", fridge_stage_name(ctrl.stage),
+                     bench_on ? "bench test" : fridge_reason_text(ctrl.reason),
                      box_valid ? "" : "invalid, ", (double)(box->value_k - 273.15f));
         }
         if (changed || now - last_publish >= PUBLISH_MS) {
@@ -290,9 +299,9 @@ static void control_task(void *arg)
             espos_sk_publish_string(P_STAGE, fridge_stage_name(ctrl.stage));
             espos_sk_publish_string(P_REASON,
                                     bench_on ? "bench test: relays switched by hand" : fridge_reason_text(ctrl.reason));
-            espos_sk_publish_bool(P_ALLOWED, !(bench_on ? bench.k1 : ctrl.k1_on));
+            espos_sk_publish_bool(P_ALLOWED, !out_k1);
             espos_sk_publish_bool(P_DEMAND, ctrl.demand);
-            espos_sk_publish_bool(P_FAN, bench_on ? bench.k2 : fan);
+            espos_sk_publish_bool(P_FAN, out_fan);
             espos_sk_publish_number(P_SETPOINT, cfg.ctrl.setpoint_k);
             last_publish = now;
         }
@@ -310,8 +319,8 @@ static void control_task(void *arg)
             }
             last_notify = now;
         }
-        prev_k1 = ctrl.k1_on;
-        prev_fan = fan;
+        prev_k1 = out_k1;
+        prev_fan = out_fan;
         prev_demand = ctrl.demand;
         prev_stage = ctrl.stage;
         prev_reason = ctrl.reason;
@@ -323,9 +332,9 @@ static void control_task(void *arg)
             .box_k = box->value_k,
             .setpoint_k = cfg.ctrl.setpoint_k,
             .stage = ctrl.stage,
-            .k1_on = bench_on ? bench.k1 : ctrl.k1_on,
+            .k1_on = out_k1,
             .demand = ctrl.demand,
-            .fan_on = bench_on ? bench.k2 : fan,
+            .fan_on = out_fan,
             .worst_alarm = worst,
             .worst_level = worst >= 0 ? alarms.level[worst] : FRIDGE_LEVEL_NORMAL,
             .sounding_alarm = fridge_alarms_sounding(&alarms),
