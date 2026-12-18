@@ -19,7 +19,9 @@ This repo is the controller on top.
 | `components/fridge_logic` | The controller and the alarms. Pure C, no ESP-IDF: host-tested in `test/host` |
 | `components/atoms3r_hal` | Pins (`board.h`, Kconfig), GC9107/ST7735S panel over raw esp_lcd IO, LP5562 backlight, relays, button, piezo |
 | `main/` | `app_main.c` (start order), `sensors.c` (1-Wire task), `control.c` (control task, Signal K), `ui.c` (LVGL, button, tunes), `app_state.c` (what the tasks hand each other) |
-| `main/config/` | Settings namespaces `fridge` and `sound`, shown in espOS's web UI |
+| `main/api.c` | `GET /api/v1/app/status`, read-only, for the Hardware tab |
+| `main/config/` | Settings namespaces `fridge`, `sound` and `bench`, shown in espOS's web UI |
+| `ui/`, `ui-dist/` | espOS's web UI plus the Hardware tab (Preact, Vite); `npm run build` writes the gzipped `ui-dist/`, which is committed and built into the app image |
 | `test/host` | Host tests of `fridge_logic`; `scripts/host-test.sh` runs them |
 
 ## Invariants

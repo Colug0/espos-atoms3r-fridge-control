@@ -23,6 +23,8 @@ reviews:
     - "!espos/**"
     - "!dependencies.lock"
     - "!**/*.bin"
+    - "!ui-dist/**"
+    - "!ui/package-lock.json"
 
   high_level_summary_instructions: |
     Write summaries in present tense. Describe what the code does, not what it

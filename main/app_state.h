@@ -23,7 +23,11 @@ typedef enum {
     APP_SENSOR_COUNT,
 } app_sensor_role_t;
 
+/* Most DS18B20 the sensors task lists from one bus search. */
+#define APP_BUS_MAX 8
+
 typedef struct {
+    uint64_t id;        /* ROM id of the role, 0 = none */
     bool assigned;      /* a ROM id is configured (or the box fallback) */
     bool present;       /* found on the bus and opened */
     float value_k;
@@ -32,6 +36,8 @@ typedef struct {
 
 typedef struct {
     app_sensor_t s[APP_SENSOR_COUNT];
+    uint64_t bus[APP_BUS_MAX]; /* every DS18B20 the last search found */
+    uint8_t n_bus;
 } app_sensors_t;
 
 typedef struct {
@@ -39,6 +45,7 @@ typedef struct {
     float box_k;
     float setpoint_k;
     fridge_stage_t stage;
+    fridge_reason_t reason;
     bool k1_on;
     bool demand;
     bool fan_on;
@@ -46,6 +53,8 @@ typedef struct {
     fridge_level_t worst_level;
     int sounding_alarm;       /* fridge_alarm_id_t or -1 */
     bool bench;               /* relays switched by hand (bench.k1/k2) */
+    int32_t bench_left_s;     /* until the bench test turns itself off */
+    fridge_level_t alarm_level[FRIDGE_ALARM_COUNT];
 } app_status_t;
 
 void app_state_init(void);
