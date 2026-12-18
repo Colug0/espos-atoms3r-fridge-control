@@ -85,8 +85,9 @@ function RelayButton({ name, title, on, onLabel, offLabel, busy, onClick }: {
   );
 }
 
-function SensorRow({ title, s }: { title: string; s: Sensor }) {
-  const fresh = s.present && s.ageS !== null && s.ageS < 30;
+function SensorRow({ title, s, live }: { title: string; s: Sensor; live: boolean }) {
+  // Without a recent answer from the device no value counts as fresh.
+  const fresh = live && s.present && s.ageS !== null && s.ageS < 30;
   const badge = !s.assigned ? <Badge kind="muted">no sensor</Badge>
     : !s.present ? <Badge kind="bad">not on the bus</Badge>
       : fresh ? <Badge kind="ok">ok</Badge> : <Badge kind="warn">no recent value</Badge>;
@@ -106,6 +107,9 @@ function SensorRow({ title, s }: { title: string; s: Sensor }) {
 export function HardwarePage() {
   const [st, setSt] = useState<Status | null>(null);
   const [cfg, setCfg] = useState<ConfigDoc>({});
+  // A failed poll and a failed command are told apart: the next good poll
+  // clears only its own message.
+  const [pollErr, setPollErr] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [tone, setTone] = useState("");
@@ -113,8 +117,8 @@ export function HardwarePage() {
   useEffect(() => {
     let alive = true;
     const poll = () => get<Status>("/app/status").then(
-      (d) => { if (alive) { setSt(d); setMsg(""); } },
-      (e: unknown) => { if (alive) setMsg(errText(e)); },
+      (d) => { if (alive) { setSt(d); setPollErr(""); } },
+      (e: unknown) => { if (alive) setPollErr(errText(e)); },
     );
     void poll();
     const t = setInterval(() => void poll(), POLL_MS);
@@ -167,6 +171,7 @@ export function HardwarePage() {
   return (
     <>
       <h1>Hardware</h1>
+      <Msg text={pollErr && `No answer from the device: ${pollErr}. The values below are old.`} />
       <Msg text={msg} />
       {!st ? <p class="muted">Waiting for the device…</p> : (
         <div class="grid">
@@ -199,7 +204,7 @@ export function HardwarePage() {
             <h2>Temperatures</h2>
             <table style="width:100%;border-collapse:collapse">
               <tbody>
-                {ROLES.map((r) => <SensorRow key={r.key} title={r.title} s={st.sensors[r.key]} />)}
+                {ROLES.map((r) => <SensorRow key={r.key} title={r.title} s={st.sensors[r.key]} live={pollErr === ""} />)}
               </tbody>
             </table>
             <Line k="On the bus">
@@ -233,7 +238,7 @@ export function HardwarePage() {
           <section class="card">
             <h2>Buzzer</h2>
             <div class="row">
-              <select value={tone} onChange={(e) => setTone((e.target as HTMLSelectElement).value)}>
+              <select aria-label="Tune" value={tone} onChange={(e) => setTone((e.target as HTMLSelectElement).value)}>
                 <option value="">Pick a tune…</option>
                 {tones.map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
