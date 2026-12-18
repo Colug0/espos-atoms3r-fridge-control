@@ -30,6 +30,9 @@ static const char *TAG = "sensors";
 /* The bus is searched again this often while a role is missing or empty,
  * so a sensor plugged in later is found without a restart. */
 #define RESCAN_MS 60000
+/* With every role present: still search now and then, so a sensor
+ * plugged in or pulled without a role shows in the bus list. */
+#define INVENTORY_MS 300000
 /* Failed conversions in a row before the bus is closed and opened again. */
 #define BUS_FAILS_REOPEN 3
 
@@ -190,16 +193,17 @@ static void map_roles(void)
         app_sensor_t *o = &s_out.s[r];
         o->id = s_want[r];
         o->assigned = s_want[r] != 0;
+        /* A new id (or none): the last sample belongs to another sensor. */
+        if (s_sample_id[r] != s_want[r]) {
+            o->last_ok_ms = -1;
+            s_sample_id[r] = s_want[r];
+        }
         if (!o->assigned) {
             continue;
         }
         if (!on_bus(s_want[r])) {
             ESP_LOGW(TAG, "%s sensor %016" PRIx64 " not on the bus", ROLE_NAME[r], s_want[r]);
             continue;
-        }
-        if (s_sample_id[r] != s_want[r]) {
-            o->last_ok_ms = -1;
-            s_sample_id[r] = s_want[r];
         }
         esp_err_t err = espos_ds18b20_open(s_bus, s_want[r], &s_dev[r]);
         if (err == ESP_OK) {
@@ -247,7 +251,8 @@ static void sensors_task(void *arg)
     for (;;) {
         int64_t now = app_now_ms();
         bool remap = atomic_exchange(&s_remap, false);
-        if (remap || ((want_rescan() || s_bus_bad) && now - last_scan >= RESCAN_MS)) {
+        int64_t every = want_rescan() || s_bus_bad ? RESCAN_MS : INVENTORY_MS;
+        if (remap || now - last_scan >= every) {
             bool reopened = false;
             if (s_bus_bad || !s_bus) {
                 bus_reopen();

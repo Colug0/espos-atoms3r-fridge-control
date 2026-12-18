@@ -6,7 +6,7 @@
 // settings (PUT /api/v1/config, namespace bench), so the firmware's
 // safeguards stay: the switches turn off after bench.minutes and at every
 // restart, and the controller then takes over afresh.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { errText, get, put, type ConfigDoc } from "../../../espos/ui/src/api";
 import { Msg } from "../../../espos/ui/src/app";
 
@@ -114,16 +114,41 @@ export function HardwarePage() {
   const [busy, setBusy] = useState(false);
   const [tone, setTone] = useState("");
 
+  // Every status read gets a number; an answer older than one already
+  // shown is dropped, so a slow poll cannot undo a command's fresh state.
+  const alive = useRef(true);
+  const sent = useRef(0);
+  const shown = useRef(0);
+  const polling = useRef(false);
+
+  async function readStatus(): Promise<void> {
+    const n = ++sent.current;
+    try {
+      const d = await get<Status>("/app/status");
+      if (alive.current && n > shown.current) {
+        shown.current = n;
+        setSt(d);
+        setPollErr("");
+      }
+    } catch (e) {
+      if (alive.current && n > shown.current) {
+        shown.current = n;
+        setPollErr(errText(e));
+      }
+    }
+  }
+
   useEffect(() => {
-    let alive = true;
-    const poll = () => get<Status>("/app/status").then(
-      (d) => { if (alive) { setSt(d); setPollErr(""); } },
-      (e: unknown) => { if (alive) setPollErr(errText(e)); },
-    );
-    void poll();
-    const t = setInterval(() => void poll(), POLL_MS);
+    alive.current = true;
+    const poll = () => {
+      if (polling.current) return; // the last one is still out
+      polling.current = true;
+      void readStatus().finally(() => { polling.current = false; });
+    };
+    poll();
+    const t = setInterval(poll, POLL_MS);
     void get<ConfigDoc>("/config").then((d) => setCfg(d), (e: unknown) => setMsg(errText(e)));
-    return () => { alive = false; clearInterval(t); };
+    return () => { alive.current = false; clearInterval(t); };
   }, []);
 
   const tones: string[] = (() => {
@@ -142,7 +167,7 @@ export function HardwarePage() {
     setBusy(true); setMsg("");
     try {
       await put("/config", { bench: patch });
-      setSt(await get<Status>("/app/status"));
+      await readStatus();
     } catch (e) {
       setMsg(errText(e));
     } finally {
