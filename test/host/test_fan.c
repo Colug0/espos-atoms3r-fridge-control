@@ -61,6 +61,25 @@ static void test_start_runs_x_from_each_start(void)
     CHECK(!fan_at(FRIDGE_FAN_START, 999));
 }
 
+static void test_start_outlasts_an_early_stop(void)
+{
+    fridge_fan_t f;
+    fridge_fan_init(&f);
+    fridge_fan_cfg_t c = cfg(FRIDGE_FAN_START);
+    bool on = false;
+    /* Runs from 10 s to 190 s, shorter than the 300 s fan time. */
+    for (int t = 0; t <= 250; t++) {
+        fridge_fan_in_t in = comp(t >= 10 && t < 190);
+        on = fridge_fan_step(&f, &c, S(t), &in);
+    }
+    CHECK(on);
+    for (int t = 251; t <= 310; t++) {
+        fridge_fan_in_t in = comp(false);
+        on = fridge_fan_step(&f, &c, S(t), &in);
+    }
+    CHECK(!on);
+}
+
 static void test_delay_from_x_until_stop(void)
 {
     CHECK(!fan_at(FRIDGE_FAN_DELAY, 10));
@@ -144,6 +163,7 @@ int main(void)
     RUN(test_auto_follows_compressor);
     RUN(test_off_and_on);
     RUN(test_start_runs_x_from_each_start);
+    RUN(test_start_outlasts_an_early_stop);
     RUN(test_delay_from_x_until_stop);
     RUN(test_afterrun_adds_x_after_stop);
     RUN(test_afteronly_only_after_stop);

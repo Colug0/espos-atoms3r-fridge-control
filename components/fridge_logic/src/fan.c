@@ -22,6 +22,7 @@ static const char *const NAMES[] = {
 void fridge_fan_init(fridge_fan_t *f)
 {
     f->running = false;
+    f->started_once = false;
     f->stopped_once = false;
     f->start_ms = 0;
     f->stop_ms = 0;
@@ -34,11 +35,13 @@ static void track_compressor(fridge_fan_t *f, int64_t now_ms, const fridge_fan_i
         /* Nothing is known about starts and stops: no timer may run on
          * from before. */
         f->running = false;
+        f->started_once = false;
         f->stopped_once = false;
         return;
     }
     if (in->running && !f->running) {
         f->start_ms = now_ms;
+        f->started_once = true;
     } else if (!in->running && f->running) {
         f->stop_ms = now_ms;
         f->stopped_once = true;
@@ -82,7 +85,8 @@ bool fridge_fan_step(fridge_fan_t *f, const fridge_fan_cfg_t *cfg, int64_t now_m
     bool after_stop = !f->running && f->stopped_once && now_ms - f->stop_ms < x_ms;
     switch (cfg->mode) {
     case FRIDGE_FAN_START:
-        return f->running && now_ms - f->start_ms < x_ms;
+        /* The full time, even when the compressor stops earlier. */
+        return f->started_once && now_ms - f->start_ms < x_ms;
     case FRIDGE_FAN_DELAY:
         return f->running && now_ms - f->start_ms >= x_ms;
     case FRIDGE_FAN_AFTERRUN:

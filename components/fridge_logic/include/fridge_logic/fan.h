@@ -46,6 +46,7 @@ typedef struct {
 
 typedef struct {
     bool running;
+    bool started_once;   /* a start was seen since the compressor state became known */
     bool stopped_once;   /* a stop was seen since the compressor state became known */
     int64_t start_ms;
     int64_t stop_ms;
