@@ -176,17 +176,22 @@ static void publish_temp(const char *path, bool valid, float k)
     }
 }
 
-static const char *alarm_text(fridge_alarm_id_t id)
+/* The message says what is wrong, or that nothing is: a notification in
+ * state normal must not read like a fault. */
+static const char *alarm_text(fridge_alarm_id_t id, fridge_level_t level)
 {
+    bool ok = level == FRIDGE_LEVEL_NORMAL;
     switch (id) {
     case FRIDGE_ALARM_TOO_WARM:
-        return "Fridge too warm";
+        return ok ? "Fridge not too warm" : "Fridge too warm";
     case FRIDGE_ALARM_TOO_COLD:
-        return "Fridge too cold";
+        return ok ? "Fridge not too cold" : "Fridge too cold";
     case FRIDGE_ALARM_LONG_RUN:
-        return "Fridge compressor running without a break";
+        return ok ? "Fridge compressor takes breaks" : "Fridge compressor running without a break";
     case FRIDGE_ALARM_SENSOR:
-        return "Fridge temperature sensor missing";
+        return ok ? "Fridge temperature sensors ok"
+               : level == FRIDGE_LEVEL_ALARM ? "Fridge box sensor missing"
+                                             : "Fridge evaporator sensor missing";
     case FRIDGE_ALARM_COUNT:
         break;
     }
@@ -195,17 +200,17 @@ static const char *alarm_text(fridge_alarm_id_t id)
 
 static void publish_notification(const fridge_alarms_t *a, fridge_alarm_id_t id, bool box_valid, float box_k)
 {
+    fridge_level_t l = a->level[id];
     char msg[96];
     if (box_valid) {
-        snprintf(msg, sizeof(msg), "%s (box %.1f °C)", alarm_text(id), (double)(box_k - 273.15f));
+        snprintf(msg, sizeof(msg), "%s (box %.1f °C)", alarm_text(id, l), (double)(box_k - 273.15f));
     } else {
-        snprintf(msg, sizeof(msg), "%s", alarm_text(id));
+        snprintf(msg, sizeof(msg), "%s", alarm_text(id, l));
     }
     char msg_json[128];
     if (espos_sk_json_string(msg_json, sizeof(msg_json), msg) < 0) {
         return;
     }
-    fridge_level_t l = a->level[id];
     char value[192];
     snprintf(value, sizeof(value), "{\"state\":\"%s\",\"method\":%s,\"message\":%s}", fridge_level_name(l),
              l == FRIDGE_LEVEL_NORMAL ? "[]" : "[\"visual\",\"sound\"]", msg_json);

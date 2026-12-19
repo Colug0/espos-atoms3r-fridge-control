@@ -11,19 +11,25 @@ void fridge_alarms_init(fridge_alarms_t *a)
         a->acked[i] = false;
         a->since_ms[i] = -1;
     }
+    a->evap_since_ms = -1;
 }
 
-/* Tracks how long `cond` has held; true once it held for delay_s. */
-static bool held_for(fridge_alarms_t *a, int id, bool cond, int64_t now_ms, uint32_t delay_s)
+/* Tracks in *since how long `cond` has held; true once it held for delay_s. */
+static bool held(int64_t *since, bool cond, int64_t now_ms, uint32_t delay_s)
 {
     if (!cond) {
-        a->since_ms[id] = -1;
+        *since = -1;
         return false;
     }
-    if (a->since_ms[id] < 0) {
-        a->since_ms[id] = now_ms;
+    if (*since < 0) {
+        *since = now_ms;
     }
-    return now_ms - a->since_ms[id] >= (int64_t)delay_s * 1000;
+    return now_ms - *since >= (int64_t)delay_s * 1000;
+}
+
+static bool held_for(fridge_alarms_t *a, int id, bool cond, int64_t now_ms, uint32_t delay_s)
+{
+    return held(&a->since_ms[id], cond, now_ms, delay_s);
 }
 
 static bool set_level(fridge_alarms_t *a, int id, fridge_level_t level)
@@ -72,10 +78,12 @@ bool fridge_alarms_step(fridge_alarms_t *a, const fridge_alarm_cfg_t *cfg, int64
     changed |= set_level(a, FRIDGE_ALARM_LONG_RUN, l);
 
     /* The box sensor is the control sensor: its loss is an alarm. An
-     * evaporator sensor only measures, so its loss is a warning. */
+     * evaporator sensor only measures, so its loss is a warning. Both wait
+     * sensor_s, so the first conversions after a start raise nothing. */
+    bool evap_missing = held(&a->evap_since_ms, in->evap_fault, now_ms, cfg->sensor_s);
     if (held_for(a, FRIDGE_ALARM_SENSOR, !in->box_valid, now_ms, cfg->sensor_s)) {
         l = FRIDGE_LEVEL_ALARM;
-    } else if (in->evap_fault) {
+    } else if (evap_missing) {
         l = FRIDGE_LEVEL_WARN;
     } else {
         l = FRIDGE_LEVEL_NORMAL;
