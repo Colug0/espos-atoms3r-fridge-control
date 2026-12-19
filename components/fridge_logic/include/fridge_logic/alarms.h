@@ -37,7 +37,7 @@ typedef struct {
     float too_cold_k;      /* box below this ... */
     uint32_t too_cold_s;   /* ... for this long: alarm */
     uint32_t long_run_s;   /* cooling allowed and wanted this long without a break: warning */
-    uint32_t sensor_s;     /* box value missing this long: alarm (covers the start) */
+    uint32_t sensor_s;     /* box value missing this long: alarm; evaporator: warning (covers the start) */
 } fridge_alarm_cfg_t;
 
 /* Inputs of one step. */
@@ -52,6 +52,7 @@ typedef struct {
     fridge_level_t level[FRIDGE_ALARM_COUNT];
     bool acked[FRIDGE_ALARM_COUNT];
     int64_t since_ms[FRIDGE_ALARM_COUNT]; /* condition true since; -1 = not true */
+    int64_t evap_since_ms;                /* evaporator fault since; -1 = none */
 } fridge_alarms_t;
 
 /* A cleared too-warm or too-cold alarm needs the box this far back inside

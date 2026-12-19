@@ -111,8 +111,15 @@ static void test_evaporator_fault_warns(void)
     fridge_alarms_init(&a);
     fridge_alarm_in_t in = box(C0 + 12.0f);
     in.evap_fault = true;
-    run(&a, 0, 1, &in);
+    /* Not at the start: the first conversion takes a moment. */
+    run(&a, 0, 60, &in);
+    CHECK(a.level[FRIDGE_ALARM_SENSOR] == FRIDGE_LEVEL_NORMAL);
+    run(&a, 60, 61, &in);
     CHECK(a.level[FRIDGE_ALARM_SENSOR] == FRIDGE_LEVEL_WARN);
+    /* A value again clears it at once. */
+    in.evap_fault = false;
+    run(&a, 61, 62, &in);
+    CHECK(a.level[FRIDGE_ALARM_SENSOR] == FRIDGE_LEVEL_NORMAL);
 }
 
 static void test_ack_and_resound(void)
@@ -121,23 +128,23 @@ static void test_ack_and_resound(void)
     fridge_alarms_init(&a);
     fridge_alarm_in_t in = box(C0 + 12.0f);
     in.evap_fault = true;
-    run(&a, 0, 1, &in);
+    run(&a, 0, 61, &in);
     CHECK(fridge_alarms_sounding(&a) == FRIDGE_ALARM_SENSOR);
     fridge_alarms_ack(&a);
     CHECK(fridge_alarms_sounding(&a) == -1);
     CHECK(fridge_alarms_worst(&a) == FRIDGE_ALARM_SENSOR);
     /* Warn rising to alarm sounds again. */
     in.box_valid = false;
-    run(&a, 1, 62, &in);
+    run(&a, 61, 122, &in);
     CHECK(a.level[FRIDGE_ALARM_SENSOR] == FRIDGE_LEVEL_ALARM);
     CHECK(fridge_alarms_sounding(&a) == FRIDGE_ALARM_SENSOR);
     fridge_alarms_ack(&a);
     /* Cleared and back again sounds again. */
     in = box(C0 + 12.0f);
-    run(&a, 62, 63, &in);
+    run(&a, 122, 123, &in);
     CHECK(fridge_alarms_worst(&a) == -1);
     in.evap_fault = true;
-    run(&a, 63, 64, &in);
+    run(&a, 123, 184, &in);
     CHECK(fridge_alarms_sounding(&a) == FRIDGE_ALARM_SENSOR);
 }
 
