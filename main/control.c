@@ -178,9 +178,14 @@ static void publish_temp(const char *path, bool valid, float k)
 
 /* The message says what is wrong, or that nothing is: a notification in
  * state normal must not read like a fault. */
-static const char *alarm_text(fridge_alarm_id_t id, fridge_level_t level)
+static const char *alarm_text(fridge_alarm_id_t id, fridge_level_t level, bool box_valid)
 {
     bool ok = level == FRIDGE_LEVEL_NORMAL;
+    /* Without a box value "not too warm" or "sensors ok" would claim what
+     * nobody measured; until sensor_s raises the alarm, say just that. */
+    if (ok && !box_valid && id != FRIDGE_ALARM_LONG_RUN) {
+        return "Fridge box temperature unknown";
+    }
     switch (id) {
     case FRIDGE_ALARM_TOO_WARM:
         return ok ? "Fridge not too warm" : "Fridge too warm";
@@ -203,9 +208,9 @@ static void publish_notification(const fridge_alarms_t *a, fridge_alarm_id_t id,
     fridge_level_t l = a->level[id];
     char msg[96];
     if (box_valid) {
-        snprintf(msg, sizeof(msg), "%s (box %.1f °C)", alarm_text(id, l), (double)(box_k - 273.15f));
+        snprintf(msg, sizeof(msg), "%s (box %.1f °C)", alarm_text(id, l, true), (double)(box_k - 273.15f));
     } else {
-        snprintf(msg, sizeof(msg), "%s", alarm_text(id, l));
+        snprintf(msg, sizeof(msg), "%s", alarm_text(id, l, false));
     }
     char msg_json[128];
     if (espos_sk_json_string(msg_json, sizeof(msg_json), msg) < 0) {
