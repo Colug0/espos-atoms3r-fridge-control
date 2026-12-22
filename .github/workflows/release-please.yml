@@ -86,7 +86,7 @@ jobs:
       release_created: ${{ steps.rp.outputs.release_created }}
       tag_name: ${{ steps.rp.outputs.tag_name }}
     steps:
-      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5
         id: rp
         with:
           config-file: release-please-config.json
@@ -105,7 +105,7 @@ jobs:
     if: needs.release-please.outputs.release_created == 'true'
     permissions:
       contents: write
-    uses: signalk-espOS/espOS/.github/workflows/release-firmware.yml@ffa11564ef37a90996258bebacd453a2d9da2eef # v0.37.0
+    uses: signalk-espOS/espOS/.github/workflows/release-firmware.yml@d6ff198e297442c474b34ffe9c835f3a68e6e13e # v0.44.0
     with:
       name: fridge-control
       builds: '[{"target": "esp32s3"}]'
