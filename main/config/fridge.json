@@ -18,7 +18,7 @@
      "title": "Minimum pause", "description": "Shortest time the compressor stays blocked. Below 60 s for bench tests only.",
      "unit": "s", "group": "Control"},
     {"name": "max_block_s", "type": "int", "default": 3600, "min": 60, "max": 14400,
-     "title": "Maximum block", "description": "After this long blocked the compressor is allowed again, whatever the controller wants.",
+     "title": "Maximum block", "description": "After this long blocked the compressor is allowed again, whatever the controller wants. Wins over a longer minimum pause.",
      "unit": "s", "group": "Control"},
     {"name": "rest_after_s", "type": "int", "default": 0, "min": 0, "max": 86400,
      "title": "Forced rest after", "description": "After the compressor was allowed this long while cooling was wanted, it is blocked for the rest time below. 0 = never. A due rest waits until the box is 2 K below the too-warm temperature; only while the device controls (not on the thermostat). The long-run warning stays.",

@@ -20,7 +20,9 @@
  *
  * Protection in every stage: every change of K1 waits for the minimum run
  * (after a release) or the minimum pause (after a block), and a block that
- * lasted max_block_s is released whatever the controller wants.
+ * lasted max_block_s is released whatever the controller wants. If the two
+ * conflict (min_pause_s > max_block_s) the maximum block wins: K1 never
+ * blocks longer than max_block_s, the thermostat keeps the last word.
  *
  * Forced rest (local stage only, off with rest_after_s 0): after the
  * compressor was allowed for rest_after_s while the controller wanted
