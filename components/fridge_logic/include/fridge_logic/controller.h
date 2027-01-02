@@ -20,7 +20,17 @@
  *
  * Protection in every stage: every change of K1 waits for the minimum run
  * (after a release) or the minimum pause (after a block), and a block that
- * lasted max_block_s is released whatever the controller wants.
+ * lasted max_block_s is released whatever the controller wants. If the two
+ * conflict (min_pause_s > max_block_s) the maximum block wins: K1 never
+ * blocks longer than max_block_s, the thermostat keeps the last word.
+ *
+ * Forced rest (local stage only, off with rest_after_s 0): after the
+ * compressor was allowed for rest_after_s while the controller wanted
+ * cooling, K1 blocks it for rest_s (at most max_block_s), then control goes
+ * on as before. A due rest starts only once the box is 2 K below rest_max_k;
+ * it ends early (after the minimum pause) when the box rises above
+ * rest_max_k or its value is lost. Every block, a rest cut short included,
+ * restarts the count, and so does a restart.
  */
 #pragma once
 
@@ -44,6 +54,7 @@ typedef enum {
     FRIDGE_REASON_MIN_RUN,      /* wants to block, waits for the minimum run */
     FRIDGE_REASON_MIN_PAUSE,    /* wants to release, waits for the minimum pause */
     FRIDGE_REASON_MAX_BLOCK,    /* released because the block lasted too long */
+    FRIDGE_REASON_REST,         /* forced rest after a long run */
 } fridge_reason_t;
 
 typedef struct {
@@ -53,6 +64,9 @@ typedef struct {
     uint32_t min_run_s;   /* K1 stays released at least this long */
     uint32_t min_pause_s; /* K1 stays energised at least this long */
     uint32_t max_block_s; /* K1 is released after this long energised */
+    uint32_t rest_after_s; /* forced rest after this long cooling; 0 = never */
+    uint32_t rest_s;       /* length of the forced rest */
+    float rest_max_k;      /* a rest ends above this and starts only 2 K below */
 } fridge_ctrl_cfg_t;
 
 typedef struct {
@@ -65,6 +79,10 @@ typedef struct {
     int64_t k1_since_ms;      /* last change of k1_on (boot counts as a release) */
     bool had_valid;
     bool forced;              /* inside the run that max_block_s forced */
+    bool resting;             /* a forced rest wants K1 energised */
+    bool rest_block;          /* K1 is energised for a forced rest (until released) */
+    int64_t run_ms;           /* cooling with K1 released since the last block */
+    int64_t last_ms;          /* time of the previous step */
 } fridge_ctrl_t;
 
 /* Starts with K1 released, as the hardware is at power-on. */

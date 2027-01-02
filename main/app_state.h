@@ -53,6 +53,7 @@ typedef struct {
     fridge_level_t worst_level;
     int sounding_alarm;       /* fridge_alarm_id_t or -1 */
     bool bench;               /* relays switched by hand (bench.k1/k2) */
+    bool resting;             /* K1 energised for a forced rest after a long run */
     int32_t bench_left_s;     /* until the bench test turns itself off */
     fridge_level_t alarm_level[FRIDGE_ALARM_COUNT];
 } app_status_t;

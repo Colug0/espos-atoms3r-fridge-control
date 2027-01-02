@@ -45,6 +45,7 @@ typedef struct {
     bool box_valid;
     float box_k;
     bool cooling;          /* stage local, demand, K1 released */
+    bool resting;          /* K1 energised for a forced rest: keeps the long-run count */
     bool evap_fault;       /* an assigned evaporator sensor gives no value */
 } fridge_alarm_in_t;
 
