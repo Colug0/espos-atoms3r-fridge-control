@@ -379,6 +379,31 @@ static void test_min_pause_capped_by_max_block(void)
     CHECK(!c.k1_on);
 }
 
+/* A rest due before the minimum run is over is decided when K1 may block,
+ * not before: the box and the setting of that moment count. */
+static void test_rest_due_within_min_run(void)
+{
+    fridge_ctrl_cfg_t r = rest_cfg();
+    r.rest_after_s = 60;
+    fridge_ctrl_t c;
+    fridge_ctrl_init(&c, 0);
+    run_cfg(&c, &r, 0, 100, true, WARM);
+    CHECK(!c.k1_on);
+    CHECK(c.reason == FRIDGE_REASON_COOLING);
+    run_cfg(&c, &r, 100, 300, true, NEAR_LIMIT);
+    CHECK(!c.k1_on);
+    run_cfg(&c, &r, 300, 301, true, WARM);
+    CHECK(c.k1_on);
+    CHECK(c.reason == FRIDGE_REASON_REST);
+
+    /* Switched off while it was due: no rest. */
+    fridge_ctrl_init(&c, 0);
+    run_cfg(&c, &r, 0, 100, true, WARM);
+    r.rest_after_s = 0;
+    run_cfg(&c, &r, 100, 300, true, WARM);
+    CHECK(!c.k1_on);
+}
+
 static void test_normal_block_restarts_count(void)
 {
     fridge_ctrl_cfg_t r = rest_cfg();
@@ -419,6 +444,7 @@ int main(void)
     RUN(test_rest_capped_by_max_block);
     RUN(test_rest_does_not_hold_box_at_warm_limit);
     RUN(test_setpoint_during_rest_is_normal_block);
+    RUN(test_rest_due_within_min_run);
     RUN(test_normal_block_restarts_count);
     RUN(test_setpoint_at_rest_end_is_normal_block);
     RUN(test_min_pause_capped_by_max_block);

@@ -87,6 +87,7 @@ void fridge_ctrl_step(fridge_ctrl_t *c, const fridge_ctrl_cfg_t *cfg, int64_t no
             c->resting = false;
         }
     } else if (cfg->rest_after_s > 0 && box_valid && c->demand && !c->k1_on &&
+               held_ms >= (int64_t)cfg->min_run_s * 1000 && /* decide only when K1 may block */
                box_k <= cfg->rest_max_k - REST_START_MARGIN_K && c->run_ms >= (int64_t)cfg->rest_after_s * 1000) {
         c->resting = true;
     }
