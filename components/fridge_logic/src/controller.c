@@ -83,11 +83,8 @@ void fridge_ctrl_step(fridge_ctrl_t *c, const fridge_ctrl_cfg_t *cfg, int64_t no
          * already restarted the count, so a rest cut short comes back only
          * after a full rest_after_s. The minimum pause below still holds K1
          * for its time. */
-        if ((c->k1_on && held_ms >= (int64_t)rest_s * 1000) || !box_valid || too_warm) {
+        if ((c->k1_on && held_ms >= (int64_t)rest_s * 1000) || !box_valid || too_warm || !c->demand) {
             c->resting = false;
-        } else if (!c->demand) {
-            c->resting = false;
-            c->rest_block = false;
         }
     } else if (cfg->rest_after_s > 0 && box_valid && c->demand && !c->k1_on &&
                box_k <= cfg->rest_max_k - REST_START_MARGIN_K && c->run_ms >= (int64_t)cfg->rest_after_s * 1000) {
@@ -96,6 +93,8 @@ void fridge_ctrl_step(fridge_ctrl_t *c, const fridge_ctrl_cfg_t *cfg, int64_t no
     if (c->resting) {
         want_k1 = true;
         reason = FRIDGE_REASON_REST;
+    } else if (box_valid && !c->demand) {
+        c->rest_block = false; /* at the setpoint: a normal block from here */
     }
 
     if (!want_k1) {
@@ -104,7 +103,9 @@ void fridge_ctrl_step(fridge_ctrl_t *c, const fridge_ctrl_cfg_t *cfg, int64_t no
 
     if (c->k1_on) {
         if (!want_k1) {
-            if (held_ms >= (int64_t)cfg->min_pause_s * 1000) {
+            /* The maximum block wins over a longer minimum pause. */
+            uint32_t pause_s = cfg->min_pause_s < cfg->max_block_s ? cfg->min_pause_s : cfg->max_block_s;
+            if (held_ms >= (int64_t)pause_s * 1000) {
                 set_k1(c, false, now_ms);
             } else {
                 reason = FRIDGE_REASON_MIN_PAUSE;

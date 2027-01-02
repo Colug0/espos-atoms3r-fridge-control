@@ -346,6 +346,39 @@ static void test_setpoint_during_rest_is_normal_block(void)
     CHECK(c.reason == FRIDGE_REASON_SATISFIED);
 }
 
+static void test_setpoint_at_rest_end_is_normal_block(void)
+{
+    fridge_ctrl_cfg_t r = rest_cfg();
+    r.rest_s = 120; /* shorter than the minimum pause */
+    fridge_ctrl_t c;
+    fridge_ctrl_init(&c, 0);
+    run_cfg(&c, &r, 0, 3721, true, WARM);
+    CHECK(c.k1_on);
+    CHECK(c.rest_block);
+    CHECK(c.reason == FRIDGE_REASON_MIN_PAUSE);
+    /* The rest is over, the minimum pause still holds; then the setpoint. */
+    run_cfg(&c, &r, 3721, 3722, true, COLD);
+    CHECK(c.k1_on);
+    CHECK(!c.rest_block);
+    CHECK(c.reason == FRIDGE_REASON_SATISFIED);
+}
+
+static void test_min_pause_capped_by_max_block(void)
+{
+    fridge_ctrl_cfg_t r = CFG;
+    r.min_pause_s = 900;
+    r.max_block_s = 600;
+    fridge_ctrl_t c;
+    fridge_ctrl_init(&c, 0);
+    run_cfg(&c, &r, 0, 181, true, COLD);
+    CHECK(c.k1_on);
+    /* Demand back early: the block ends at max_block_s, not min_pause_s. */
+    run_cfg(&c, &r, 181, 780, true, WARM);
+    CHECK(c.k1_on);
+    run_cfg(&c, &r, 780, 781, true, WARM);
+    CHECK(!c.k1_on);
+}
+
 static void test_normal_block_restarts_count(void)
 {
     fridge_ctrl_cfg_t r = rest_cfg();
@@ -387,5 +420,7 @@ int main(void)
     RUN(test_rest_does_not_hold_box_at_warm_limit);
     RUN(test_setpoint_during_rest_is_normal_block);
     RUN(test_normal_block_restarts_count);
+    RUN(test_setpoint_at_rest_end_is_normal_block);
+    RUN(test_min_pause_capped_by_max_block);
     return check_summary();
 }
