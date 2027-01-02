@@ -73,9 +73,14 @@ bool fridge_alarms_step(fridge_alarms_t *a, const fridge_alarm_cfg_t *cfg, int64
         changed |= set_level(a, FRIDGE_ALARM_TOO_COLD, FRIDGE_LEVEL_NORMAL);
     }
 
-    l = held_for(a, FRIDGE_ALARM_LONG_RUN, in->cooling, now_ms, cfg->long_run_s) ? FRIDGE_LEVEL_WARN
-                                                                                 : FRIDGE_LEVEL_NORMAL;
-    changed |= set_level(a, FRIDGE_ALARM_LONG_RUN, l);
+    /* A forced rest is no break: the long run it interrupts still points to
+     * a compressor that cannot reach the setpoint, so it neither clears the
+     * warning nor restarts the count. Only a normal block does. */
+    if (!in->resting) {
+        l = held_for(a, FRIDGE_ALARM_LONG_RUN, in->cooling, now_ms, cfg->long_run_s) ? FRIDGE_LEVEL_WARN
+                                                                                     : FRIDGE_LEVEL_NORMAL;
+        changed |= set_level(a, FRIDGE_ALARM_LONG_RUN, l);
+    }
 
     /* The box sensor is the control sensor: its loss is an alarm. An
      * evaporator sensor only measures, so its loss is a warning. Both wait

@@ -144,7 +144,10 @@ static void load_cfg(cfg_t *c)
     c->ctrl.min_run_s = get_u(ESPOS_CFG_FRIDGE_MIN_RUN_S);
     c->ctrl.min_pause_s = get_u(ESPOS_CFG_FRIDGE_MIN_PAUSE_S);
     c->ctrl.max_block_s = get_u(ESPOS_CFG_FRIDGE_MAX_BLOCK_S);
+    c->ctrl.rest_after_s = get_u(ESPOS_CFG_FRIDGE_REST_AFTER_S);
+    c->ctrl.rest_s = get_u(ESPOS_CFG_FRIDGE_REST_S);
     c->alarm.too_warm_k = get_f(ESPOS_CFG_FRIDGE_WARM_TEMP);
+    c->ctrl.rest_max_k = c->alarm.too_warm_k; /* no forced rest while too warm */
     c->alarm.too_warm_s = get_u(ESPOS_CFG_FRIDGE_WARM_S);
     c->alarm.too_cold_k = get_f(ESPOS_CFG_FRIDGE_COLD_TEMP);
     c->alarm.too_cold_s = get_u(ESPOS_CFG_FRIDGE_COLD_S);
@@ -156,9 +159,10 @@ static void load_cfg(cfg_t *c)
     c->fan.mode = fridge_fan_mode_parse(mode);
     c->fan.time_s = get_u(ESPOS_CFG_FRIDGE_FAN_TIME_S);
     c->fan.evap_delta_k = get_f(ESPOS_CFG_FRIDGE_FAN_EVAP_DELTA);
-    ESP_LOGI(TAG, "setpoint %.1f °C, +%.1f/-%.1f K, run %u s, pause %u s, block %u s, fan %s (%u s, %.1f K)",
+    ESP_LOGI(TAG, "setpoint %.1f °C, +%.1f/-%.1f K, run %u s, pause %u s, block %u s, rest %u s after %u s, fan %s (%u s, %.1f K)",
              (double)(c->ctrl.setpoint_k - 273.15f), (double)c->ctrl.hyst_on_k, (double)c->ctrl.hyst_off_k,
              (unsigned)c->ctrl.min_run_s, (unsigned)c->ctrl.min_pause_s, (unsigned)c->ctrl.max_block_s,
+             (unsigned)c->ctrl.rest_s, (unsigned)c->ctrl.rest_after_s,
              fridge_fan_mode_name(c->fan.mode), (unsigned)c->fan.time_s, (double)c->fan.evap_delta_k);
 }
 
@@ -318,6 +322,7 @@ static void control_task(void *arg)
             .box_k = box->value_k,
             /* What the relay does: a bench block is no compressor run. */
             .cooling = ctrl.stage == FRIDGE_STAGE_LOCAL && ctrl.demand && !out_k1,
+            .resting = !bench_on && ctrl.rest_block,
             .evap_fault = evap_fault,
         };
         bool alarm_changed = fridge_alarms_step(&alarms, &cfg.alarm, now, &in);
@@ -386,6 +391,7 @@ static void control_task(void *arg)
             .worst_level = worst >= 0 ? alarms.level[worst] : FRIDGE_LEVEL_NORMAL,
             .sounding_alarm = fridge_alarms_sounding(&alarms),
             .bench = bench_on,
+            .resting = !bench_on && ctrl.rest_block,
             .bench_left_s = bench_on ? (int32_t)((bench.until_ms - now + 999) / 1000) : 0,
         };
         for (int id = 0; id < FRIDGE_ALARM_COUNT; id++) {

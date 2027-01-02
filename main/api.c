@@ -82,9 +82,9 @@ static esp_err_t status_get(httpd_req_t *req)
     /* K1 energised blocks the compressor; K2 energised runs the fan. */
     add(buf, &len, ",\"relays\":{\"k1\":%s,\"k2\":%s}", st.k1_on ? "true" : "false", st.fan_on ? "true" : "false");
     add(buf, &len, ",\"bench\":{\"on\":%s,\"leftS\":%" PRId32 "}", st.bench ? "true" : "false", st.bench_left_s);
-    add(buf, &len, ",\"control\":{\"stage\":\"%s\",\"reason\":\"%s\",\"demand\":%s,\"setpointC\":%.1f}",
+    add(buf, &len, ",\"control\":{\"stage\":\"%s\",\"reason\":\"%s\",\"demand\":%s,\"resting\":%s,\"setpointC\":%.1f}",
         fridge_stage_name(st.stage), fridge_reason_text(st.reason), st.demand ? "true" : "false",
-        (double)(st.setpoint_k - 273.15f));
+        st.resting ? "true" : "false", (double)(st.setpoint_k - 273.15f));
 
     add(buf, &len, ",\"sensors\":{");
     for (int r = 0; r < APP_SENSOR_COUNT; r++) {

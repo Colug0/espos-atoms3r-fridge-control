@@ -89,6 +89,34 @@ static void test_long_run_warns(void)
     CHECK(a.level[FRIDGE_ALARM_LONG_RUN] == FRIDGE_LEVEL_NORMAL);
 }
 
+static void test_long_run_survives_forced_rest(void)
+{
+    fridge_alarms_t a;
+    fridge_alarms_init(&a);
+    fridge_alarm_in_t in = box(C0 + 14.0f);
+    /* 1 h cooling, 15 min forced rest, then cooling: the count goes on. */
+    in.cooling = true;
+    run(&a, 0, 3600, &in);
+    in.cooling = false;
+    in.resting = true;
+    run(&a, 3600, 4500, &in);
+    in.cooling = true;
+    in.resting = false;
+    run(&a, 4500, 3 * 3600, &in);
+    CHECK(a.level[FRIDGE_ALARM_LONG_RUN] == FRIDGE_LEVEL_NORMAL);
+    run(&a, 3 * 3600, 3 * 3600 + 1, &in);
+    CHECK(a.level[FRIDGE_ALARM_LONG_RUN] == FRIDGE_LEVEL_WARN);
+    /* A warning stays through a rest ... */
+    in.cooling = false;
+    in.resting = true;
+    run(&a, 3 * 3600 + 1, 3 * 3600 + 901, &in);
+    CHECK(a.level[FRIDGE_ALARM_LONG_RUN] == FRIDGE_LEVEL_WARN);
+    /* ... and only a normal stop clears it. */
+    in.resting = false;
+    run(&a, 3 * 3600 + 901, 3 * 3600 + 902, &in);
+    CHECK(a.level[FRIDGE_ALARM_LONG_RUN] == FRIDGE_LEVEL_NORMAL);
+}
+
 static void test_sensor_alarm_after_grace(void)
 {
     fridge_alarms_t a;
@@ -186,6 +214,7 @@ int main(void)
     RUN(test_short_warm_spell_is_no_alarm);
     RUN(test_too_cold);
     RUN(test_long_run_warns);
+    RUN(test_long_run_survives_forced_rest);
     RUN(test_sensor_alarm_after_grace);
     RUN(test_evaporator_fault_warns);
     RUN(test_ack_and_resound);

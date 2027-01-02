@@ -172,7 +172,10 @@ static void redraw(const app_status_t *st)
     }
     set_text(s_temp, buf);
 
-    set_text(s_state, st->k1_on ? LV_SYMBOL_PAUSE " blocked" : LV_SYMBOL_PLAY " allowed");
+    /* A forced rest is planned, not a fault: its own word. */
+    set_text(s_state, !st->k1_on    ? LV_SYMBOL_PLAY " allowed"
+                      : st->resting ? LV_SYMBOL_REFRESH " resting"
+                                    : LV_SYMBOL_PAUSE " blocked");
 
     if (st->worst_alarm < 0) {
         lv_obj_set_hidden(s_bar, true);

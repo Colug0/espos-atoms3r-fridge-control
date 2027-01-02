@@ -32,6 +32,17 @@ allowed from setpoint + 1 K and blocked again at setpoint − 1 K. In every
 state K1 keeps a minimum run (3 min) and a minimum pause (5 min), and a block
 longer than 60 min is lifted whatever the controller wants.
 
+Optional forced rest (`rest_after_s`, off with 0, the default): after the
+compressor was allowed that long while the controller wanted cooling, K1
+blocks it for `rest_s` (default 15 min, never longer than the maximum block).
+The display then shows "resting" instead of "blocked", and the reason says
+"forced rest". A due rest starts only once the box is 2 K below the
+too-warm temperature (`warm_temp`); it ends early, after the minimum pause,
+when the box rises above `warm_temp` or its sensor fails. Every block, a rest
+cut short included, restarts the count, and so does a restart of the device. The rest is no break for the long-run
+warning: `longRun` keeps counting through it and only a normal stop at the
+setpoint clears it.
+
 Relay K2 switches the evaporator fan (`fan_mode`, time x = `fan_time_s`):
 
 | Mode | Fan runs |
